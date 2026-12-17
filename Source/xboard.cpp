@@ -245,10 +245,11 @@ void xboard() {
          else if (COM::command == "pause") {
             COM::stopPonder();
             COM::readLine();
-            while (COM::command != "resume") {
+            while (COM::command != "resume" && COM::command != "quit") {
                Logging::LogIt(Logging::logInfo) << "Error (paused): " << COM::command;
                COM::readLine();
             }
+            if (COM::command == "quit") iterate = false;
          }
          else if (strncmp(COM::command.c_str(), "time", 4) == 0) {
             COM::stopPonder();

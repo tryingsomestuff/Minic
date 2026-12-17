@@ -187,6 +187,11 @@ for `bestmove` before sending `quit`. A rapidly piped
 Exercise multiple threads, MultiPV, stop/ponder, root histories and legal
 bestmove/PV application as appropriate.
 
+End of standard input is treated as `quit` by both protocol loops
+(`COM::readLine()`): when a GUI disappears or a piped script ends, the engine
+stops any running search and shuts down normally instead of spinning on empty
+input.
+
 ## Runtime options and their registration
 
 A runtime option is a `DynamicConfig` global, declared in

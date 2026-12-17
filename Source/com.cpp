@@ -178,7 +178,11 @@ void readLine() {
    if (Distributed::isMainProcess()) {
       Logging::LogIt(Logging::logInfo) << "Waiting for input ...";
       command.clear();
-      std::getline(std::cin, command);
+      if (!std::getline(std::cin, command)) {
+         // stdin closed (GUI gone or end of a piped script): leave like a regular "quit" instead of spinning on empty input
+         Logging::LogIt(Logging::logInfo) << "End of input, quitting";
+         command = "quit";
+      }
       Logging::LogIt(Logging::logInfo) << "Received command : \"" << command << "\"";
       assert(command.size() < bufSize);
       strcpy(buffer, command.c_str()); // only usefull if WITH_MPI
