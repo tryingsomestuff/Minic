@@ -66,7 +66,7 @@ parses:
 | `movestogo` | `moveToGo`; sets `isDynamic`. |
 | `movetime` | `msecPerMove`. |
 | `nodes` | `TimeMan::maxNodes`. |
-| `depth`, `mate` | Depth limit (`mate` also enables `mateFinder`); `msecPerMove = INFINITETIME`. |
+| `depth`, `mate` | Depth limit in plies; `mate <n>` searches `2n-1` plies (a mate in `n` moves) and also sets `goMate`, enabling mate-finder mode for this search; `msecPerMove = INFINITETIME`. |
 | `infinite` | Analysis state, `msecPerMove = INFINITETIME`. |
 | `ponder` | Pondering state. |
 | none of `infinite`, `depth`, `movetime`, `nodes`, `wtime`, `btime`, `movestogo` | Depth 10 search with infinite time (`winc`, `binc`, `ponder` and `mate` do not count as parameters here, so a bare `go mate N` also becomes a depth 10 search). |

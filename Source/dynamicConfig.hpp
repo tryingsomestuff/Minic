@@ -9,6 +9,7 @@
  */
 namespace DynamicConfig {
 extern bool         mateFinder;
+extern bool         goMate; // set only by UCI "go mate", for the current search
 extern bool         disableTT;
 extern unsigned int ttSizeMb;
 extern unsigned int ttPawnSizeMb;

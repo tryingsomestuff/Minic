@@ -148,8 +148,8 @@ void processCommand(const std::string & command) {
             TimeMan::moveToGo        = -1;
             COM::depth               = MAX_DEPTH; // infinity
 
-            DynamicConfig::mateFinder = false;
-            COM::State state          = COM::st_searching; //uci is/should be stateless but we use this anyhow
+            DynamicConfig::goMate = false;
+            COM::State state      = COM::st_searching; //uci is/should be stateless but we use this anyhow
 
             std::string param;
             bool        noParam = true;
@@ -219,11 +219,12 @@ void processCommand(const std::string & command) {
                }
                else if (param == "ponder") { state = COM::st_pondering; }
                else if (param == "mate") {
-                  int d = 0;
+                  noParam = false;
+                  int d   = 0;
                   iss >> d;
-                  COM::depth                = clampDepth(d);
-                  DynamicConfig::mateFinder = true;
-                  TimeMan::msecPerMove      = INFINITETIME;
+                  COM::depth            = clampDepth(std::max(1, 2 * d - 1)); // mate in d moves needs 2d-1 plies
+                  DynamicConfig::goMate = true;
+                  TimeMan::msecPerMove  = INFINITETIME;
                }
                else { Logging::LogIt(Logging::logGUI) << "info string " << param << " not implemented"; }
             }

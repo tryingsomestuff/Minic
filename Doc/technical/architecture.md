@@ -205,8 +205,9 @@ preserving optional scores along the old history's unchanged prefix. A
 different initial position or a divergent move invalidates scores beyond the
 common prefix.
 
-`go` resets the limits and `DynamicConfig::mateFinder` (only `go mate <n>` sets
-it back to true), populates `TimeMan` and calls `COM::thinkAsync()`. That
+`go` resets the limits and the per-search `DynamicConfig::goMate` flag (only
+`go mate <n>` sets it to true; the user's `MateFinder` option is left
+untouched), populates `TimeMan` and calls `COM::thinkAsync()`. That
 computes the move budget, constructs `ThreadData` from a copy of
 `COM::position` and passes it to `ThreadPool::startSearch()`. Workers receive
 position copies, not ownership of the GUI position.

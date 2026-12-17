@@ -264,9 +264,10 @@ network initialization and option callbacks can change the active values.
 equivalent to the build gate or the availability of an embedded filename.
 For the advertised protocol option names, ranges and callbacks, consult
 the option registry rather than assuming they match these identifiers exactly.
-`MateFinder` is registered as a UCI option, but every `go` resets it and
-`go mate <n>` sets it again; in practice it is controlled by the `go` command,
-or by `-mateFinder` on the command line.
+Mate-finder mode is active when the persistent `MateFinder` option (or
+`-mateFinder 1` on the command line) is set, or for a single search started
+with `go mate <n>`, which sets the unregistered per-search flag
+`DynamicConfig::goMate`; the next `go` clears that flag but not the option.
 
 ## Tuning builds
 

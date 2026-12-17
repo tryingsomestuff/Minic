@@ -248,7 +248,8 @@ zero. As a result `depthCorrection`, added to the LMP depth index, is always 0.
 of static evidence. It is unsound by nature: it saves a large amount of work
 at the cost of occasionally missing a tactic. Minic applies the following
 node-level tests only at non-PV, non-root nodes that are not in check, and
-never in `MateFinder` mode (a runtime option, disabled by default, which turns
+never in mate-finder mode (the `MateFinder` runtime option, disabled by default,
+or a UCI `go mate` search; both turn
 off forward pruning and LMR for mate search).
 
 | Mechanism | Idea | Minic implementation |

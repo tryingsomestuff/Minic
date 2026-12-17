@@ -144,7 +144,8 @@ The exact order of `pvs()`, with the conditions of each step:
 13. Attack data via `evalFeatures()` when evaluation did not run, danger terms,
     `marginDepth = max(0, d - (evalScoreIsHashScore ? e.d : 0))`, `improving`,
     `lessZugzwangRisk`.
-14. Non-PV, non-root, not in check, not `mateFinder`: static null move, threat
+14. Non-PV, non-root, not in check, not `mateFinderMode` (`MateFinder` option or
+    `go mate`): static null move, threat
     pruning, razoring, null move, ProbCut (below). A commented `!isMateScore(beta)`
     term would further restrict this block.
 15. IIR: `doIIR && d >= 3 && !ttHit` gives `d -= 1` (all node types).
@@ -205,7 +206,7 @@ larger, so improving nodes are pruned later.
 ## Node-level forward pruning
 
 All of this section requires a non-PV, non-root node, not in check, and
-`mateFinder` false.
+`mateFinderMode` false.
 
 **Static null move**: `doStaticNullMove`, `!isMateScore(pruningEval)`,
 `lessZugzwangRisk`, `staticNullMoveCoeff.isActive(d, hash)`; with
@@ -315,8 +316,8 @@ move per node (the TT move, or else the first legal generated move) is
 The later-move predicates are:
 
 ```cpp
-const bool isPrunable           = /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !isMateScore(alpha) && !killerT.isKiller(*it, height) && !DynamicConfig::mateFinder;
-const bool isReductible         = SearchConfig::doLMR && depth >= SearchConfig::lmrMinDepth && /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !DynamicConfig::mateFinder;
+const bool isPrunable           = /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !isMateScore(alpha) && !killerT.isKiller(*it, height) && !mateFinderMode;
+const bool isReductible         = SearchConfig::doLMR && depth >= SearchConfig::lmrMinDepth && /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !mateFinderMode;
 const bool isPrunableStd        = isPrunable && pvsData.isQuiet;
 const bool isPrunableStdNoCheck = isPrunableStd && noCheck;
 const bool isPrunableCap        = isPrunable && Move2Type(*it) == T_capture && noCheck;
