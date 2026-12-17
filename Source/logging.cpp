@@ -106,37 +106,45 @@ COMType ct = CT_uci;
 }
 
 LogIt::~LogIt() {
-   std::lock_guard lock(_mutex);
-   if (_level != logGUI) { // those are "comments" and are prefixed with _protocolComment[ct] ("info string" for UCI)
-      const std::string rankStr = Distributed::moreThanOneProcess() ? (std::string("(") + std::to_string(Distributed::rank) + ") ") : "";
-      const std::string str = std::string(_protocolComment[ct]) + std::string(_levelNames[_level]) + showDate() + ": " + rankStr + _buffer.str();
-      if ( _level >= DynamicConfig::minOutputLevel ) {
+   {
+      std::lock_guard lock(_mutex);
+      if (_level != logGUI) { // those are "comments" and are prefixed with _protocolComment[ct] ("info string" for UCI)
+         const std::string rankStr = Distributed::moreThanOneProcess() ? (std::string("(") + std::to_string(Distributed::rank) + ") ") : "";
+         const std::string str = std::string(_protocolComment[ct]) + std::string(_levelNames[_level]) + showDate() + ": " + rankStr + _buffer.str();
+         if ( _level >= DynamicConfig::minOutputLevel ) {
 #ifdef WITH_FMTLIB
-         if ( ct == CT_pretty ){
-            std::cout << fmt::format(_levelStyles[_level], str) << std::endl;
+            if ( ct == CT_pretty ){
+               std::cout << fmt::format(_levelStyles[_level], str) << std::endl;
+            }
+            else
+#endif
+            std::cout << str << std::endl;
          }
-         else
-#endif
-         std::cout << str << std::endl;
+         // debug file output is *not* depending on DynamicConfig::minOutputLevel
+         if (_of) (*_of) << str << std::endl;
       }
-      // debug file output is *not* depending on DynamicConfig::minOutputLevel
-      if (_of) (*_of) << str << std::endl;
-   }
-   else { // those are direct GUI outputs (like bestmove, feature, option, ...)
-      if ( _level >= DynamicConfig::minOutputLevel ) {
-         std::cout << _buffer.str() << std::flush << std::endl;
+      else { // those are direct GUI outputs (like bestmove, feature, option, ...)
+         if ( _level >= DynamicConfig::minOutputLevel ) {
+            std::cout << _buffer.str() << std::flush << std::endl;
+         }
+         // debug file output is *not* depending on DynamicConfig::minOutputLevel
+         if (_of) (*_of) << _buffer.str() << std::flush << std::endl;
       }
-      // debug file output is *not* depending on DynamicConfig::minOutputLevel
-      if (_of) (*_of) << _buffer.str() << std::flush << std::endl;
-   }
-   if (_level >= logError) {
+      if (_level >= logError) {
 #ifdef DEBUG_BACKTRACE
-      std::cout << backtrace() << std::endl;
+         std::cout << backtrace() << std::endl;
 #endif
-   }
+      }
+   } // release the log mutex before any exit path
+
    if (_level >= logFatal) {
-      Distributed::finalize();
-      exit(1);
+      // Fatal: leave immediately, from any thread. exit() would run static destructors
+      // (thread pool join, logging) and could deadlock or join the calling thread.
+      static std::atomic<bool> exiting {false};
+      if (exiting.exchange(true)) std::_Exit(EXIT_FAILURE); // another fatal is already exiting
+      std::cout.flush();
+      if (_of) _of->flush();
+      Distributed::abortAll(EXIT_FAILURE);
    }
 }
 

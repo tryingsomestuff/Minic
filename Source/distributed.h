@@ -64,6 +64,7 @@ extern MPI_Win _winStopFromR0;
 void init();
 void lateInit();
 void finalize();
+[[noreturn]] void abortAll(int code); // fatal error: kill every rank (MPI_Abort), not collective unlike finalize()
 bool isMainProcess();
 bool moreThanOneProcess();
 void sync(MPI_Comm& com, const std::string& msg = "");
@@ -225,6 +226,7 @@ FORCE_FINLINE void checkError(int, const std::string& = "") {}
 FORCE_FINLINE void init() {}
 FORCE_FINLINE void lateInit() {}
 FORCE_FINLINE void finalize() {}
+[[noreturn]] FORCE_FINLINE void abortAll(int code) { std::_Exit(code); }
 
 [[nodiscard]] FORCE_FINLINE bool isMainProcess() { return true; }
 [[nodiscard]] FORCE_FINLINE bool moreThanOneProcess() { return false; }

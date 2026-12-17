@@ -103,7 +103,7 @@ Readers rely on that meaning:
 | Reader | Use of `isDynamic` |
 |---|---|
 | `getNextMSecPerMove()`, repeating control | Divide the remaining clock (dynamic) rather than the nominal control (static; only reached by `-timeTest` simulations of repeating controls). |
-| `getNextMSecPerMove()`, UCI moves-to-go and sudden death | Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error, for instance for `go movestogo 40` or `go btime ...` while White is to move. |
+| `getNextMSecPerMove()`, UCI moves-to-go and sudden death | Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error and exits with status 1, for instance for `go movestogo 40` or `go btime ...` while White is to move. |
 | `getCurrentMoveMs()` | Apply the move-difficulty and position-evolution time adjustments, which are capped by a fraction of the remaining clock. |
 | `searchDriver()` | Forced-move detection (`isFiniteTimeSearch`), the iteration-emergency trigger and the "not enough time for the next depth" stop. A fixed `movetime` or depth search is neither extended nor cut short by them. |
 

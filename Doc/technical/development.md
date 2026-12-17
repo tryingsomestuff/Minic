@@ -323,6 +323,13 @@ sanitizer paths, compiles with `-DNDEBUG`, so debug symbols alone do not
 enable assertions: remove `-DNDEBUG` from the flags when an invariant failure
 is expected.
 
+Other checks report through `Logging::logFatal` (illegal FEN, inconsistent
+hashes or bitboards in debug gates, impossible time configuration...). A fatal
+message is printed and flushed, then the process stops immediately with status
+1 from whatever thread raised it: `std::_Exit`, or `MPI_Abort` on every rank
+with `WITH_MPI`. No destructor runs and no worker is joined, so a fatal error
+never waits for a running search.
+
 There is no separate repository lint command. Format changed C++ with the
 repository's clang-format configuration (Google-based, 3-space indentation,
 150 columns) and preserve surrounding style.

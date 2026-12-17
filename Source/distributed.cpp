@@ -129,6 +129,11 @@ void finalize() {
    checkError(MPI_Finalize(), "MPI_Finalize");
 }
 
+void abortAll(int code) {
+   MPI_Abort(MPI_COMM_WORLD, code);
+   std::_Exit(code); // MPI_Abort should not return
+}
+
 bool isMainProcess() { return rank == 0; }
 
 bool moreThanOneProcess() {
