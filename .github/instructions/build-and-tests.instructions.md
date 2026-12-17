@@ -1,0 +1,19 @@
+---
+applyTo: "Makefile,Tools/build/**,Test/**,Source/config.hpp,Source/cli*,.github/workflows/**"
+description: "Build scripts, compile-time gates, developer CLI and the pytest smoke suite"
+---
+
+# Build, gates, CLI and tests
+
+Reference: [development.md](../../Doc/technical/development.md), [architecture.md](../../Doc/technical/architecture.md#three-configuration-layers).
+
+- `make` runs `config` (fetches `Tourney/nn.bin` when needed), initializes the `Fathom` submodule and calls `Tools/build/build.sh`. Variables are handled by `Tools/build/common`: `NOPROFILE=1` skips PGO, `EXE=<name>` renames the output, and `EVALFILE=<path|none>` sets the embedded network. The output is `Dist/Minic3/minic_dev_linux_x64`.
+- The build compiles `Source/*.cpp Source/nnue/*.cpp Source/nnue/learn/*.cpp` by glob, so new `.cpp` files are picked up automatically. `Tools/build/CMakeLists.txt` is only an IWYU harness.
+- Every build script, including the debug and sanitizer ones, passes `-DNDEBUG`. Remove it if an `assert` must fire. Sanitizers: `Tools/build/dosanitize`.
+- pytest runs `Tourney/minic_dev_linux_x64`, so run `NOPROFILE=1 make dist` first. `make dist` copies the default-named binary, not an `EXE=` experiment.
+- pytest IDs: `perft_test`, `see_test`, `gameinfo_test`, `pawnhistory_test`, `uci_test`, `spsa_test`, `time_test`, `qsearch_test`, `eval_test`, `gen_test`, `see_cli_test`, `kpk_test`. Each one starts the engine and checks its exit code, so the suite is a smoke test, not an Elo test.
+- When adding a test case, add a `pytest.param` to `Test/test.py` that calls a developer command, and describe it in `Test/README.md`. Self-checking logic belongs in a `bool Test...()` function in a `cli_*Test.cpp` file (see `cli_gameInfoTest.cpp`, `cli_pawnHistoryTest.cpp`) dispatched from `cliManagement()` in `cli.cpp`; returning `false` makes `main` exit with `EXIT_FAILURE`.
+- `config.hpp` gates are compile-time only. The desktop default enables `WITH_UCI`, `WITH_XBOARD`, `WITH_MAGIC`, `WITH_NNUE`, `WITH_STATS`, `WITH_SYZYGY`, `USE_PARTIAL_SORT`, `DEBUG_TOOL` (forced) and the pawn/non-pawn correction histories. A disabled gate may not even compile; check before claiming it works.
+- CLI commands that take a position accept a quoted full FEN or `start`, `fine70`, `shirov`, `shirov2`, `mate4`. `-qsearch` uses `qsearchNoPruning()`, not the production qsearch.
+- CI (`.github/workflows`) builds with `make`, then runs `Tools/build/docov` (its own coverage build and workloads; `COV_PROFILE=full`, `COV_FAIL_ON_ERROR=1`).
+- Formatting: `clang-format -i <files>` (Google-based, 3-space indent, 150 columns). There is no lint command.
