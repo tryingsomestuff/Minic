@@ -1307,7 +1307,7 @@ ScoreType Searcher::pvs(ScoreType                    alpha,
             }
 
             // LMP
-            if (pvsData.lmp && pvsData.validMoveCount > SearchConfig::lmpLimit[pvsData.improving][depth + depthCorrection]) {
+            if (pvsData.lmp && pvsData.validMoveCount > SearchConfig::lmpLimit[pvsData.improving][std::min(depth + depthCorrection, static_cast<int>(SearchConfig::lmpMaxDepth))]) {
                stats.incr(Stats::sid_lmp);
                skipQuiet = true;
                continue;
