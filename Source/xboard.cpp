@@ -294,12 +294,13 @@ void xboard() {
             if (sscanf(COM::command.c_str(), "level %d %d %d", &mps, &timeTC, &inc) != 3)
                sscanf(COM::command.c_str(), "level %d %d:%d %d", &mps, &timeTC, &secTC, &inc);
             // classic TC is mps>0, else sudden death
-            TimeMan::isDynamic       = false;
+            // at level time the whole control remains, so the remaining clock is known
+            TimeMan::isDynamic       = true;
             TimeMan::nbMoveInTC      = mps;
             TimeMan::msecPerMove     = -1;
             TimeMan::msecInTC        = timeTC * 60000 + secTC * 1000;
             TimeMan::msecInc         = inc * 1000;
-            TimeMan::msecUntilNextTC = timeTC; // just an init here, will be managed using "time" command later
+            TimeMan::msecUntilNextTC = TimeMan::msecInTC; // will then be updated by each "time" command
             TimeMan::moveToGo        = -1;
             COM::depth               = MAX_DEPTH; // infinity
          }

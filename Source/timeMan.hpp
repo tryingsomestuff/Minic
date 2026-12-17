@@ -17,7 +17,7 @@ extern TimeType msecPerMove, msecInTC, msecInc, msecUntilNextTC, overHead;
 extern TimeType targetTime, maxTime;
 extern int      moveToGo, nbMoveInTC;
 extern uint64_t maxNodes;
-extern bool     isDynamic;
+extern bool     isDynamic; // true only when msecUntilNextTC holds the engine's real remaining clock (UCI wtime/btime, XBoard level/time)
 
 const TimeType msecMinimal = 20; // the minimum time "lost" by move (for instance when parsing input)
 

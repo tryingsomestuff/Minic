@@ -10,7 +10,7 @@ TimeType Searcher::getCurrentMoveMs()const{
    if (ThreadPool::instance().main().getData().isPondering || ThreadPool::instance().main().getData().isAnalysis) { return INFINITETIME; }
 
    TimeType ret = currentMoveMs;
-   if (TimeMan::msecUntilNextTC > 0) {
+   if (TimeMan::isDynamic) {
       bool extented = false;
       switch (moveDifficulty) {
          case MoveDifficultyUtil::MD_forced: 

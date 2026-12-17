@@ -62,14 +62,14 @@ parses:
 | UCI parameter | Effect |
 |---|---|
 | `wtime` / `btime` | Only the side to move's value is kept, in `msecUntilNextTC`; sets `isDynamic`. |
-| `winc` / `binc` | Only the side to move's value is kept, in `msecInc`; sets `isDynamic`. |
-| `movestogo` | `moveToGo`; sets `isDynamic`. |
+| `winc` / `binc` | Only the side to move's value is kept, in `msecInc`. |
+| `movestogo` | `moveToGo`. |
 | `movetime` | `msecPerMove`. |
 | `nodes` | `TimeMan::maxNodes`. |
 | `depth`, `mate` | Depth limit in plies; `mate <n>` searches `2n-1` plies (a mate in `n` moves) and also sets `goMate`, enabling mate-finder mode for this search; `msecPerMove = INFINITETIME`. |
 | `infinite` | Analysis state, `msecPerMove = INFINITETIME`. |
 | `ponder` | Pondering state. |
-| none of `infinite`, `depth`, `movetime`, `nodes`, `wtime`, `btime`, `movestogo` | Depth 10 search with infinite time (`winc`, `binc`, `ponder` and `mate` do not count as parameters here, so a bare `go mate N` also becomes a depth 10 search). |
+| none of `infinite`, `depth`, `mate`, `movetime`, `nodes`, `wtime`, `btime`, `movestogo` | Depth 10 search with infinite time (`winc`, `binc` and `ponder` do not count as parameters here). |
 
 `TimeMan::maxNodes` is not part of the reset list, so a node limit given by
 one `go nodes` remains in force for later `go` commands until another value is
@@ -78,14 +78,38 @@ assigned. `TimeMan::overHead` is the time spent processing the last UCI
 value 0 there.
 
 XBoard sets the same variables: `level` stores a moves-per-session control
-(`nbMoveInTC`, `msecInTC`, `msecInc`); `time` stores the remaining clock in
-`msecUntilNextTC` and sets `isDynamic`; `st` gives a fixed move time and `sd`
-a fixed depth with infinite time. `level` also writes its raw minutes field
-into `msecUntilNextTC` as a placeholder, so the static repeating branch below
-is only meaningful once `time` has arrived: before that, `maxTime` is
-usually negative and `getCurrentMoveMs()` falls back to its 20 ms floor.
-GUIs normally send `time` before every engine move, so this matters only for
-hand-driven sessions.
+(`nbMoveInTC`, `msecInTC`, `msecInc`) and, since the whole control is still
+available at that point, also `msecUntilNextTC = msecInTC` with `isDynamic`;
+`time` then updates the remaining clock in `msecUntilNextTC` before each
+engine move and sets `isDynamic`; `st` gives a fixed move time and `sd` a
+fixed depth with infinite time (both clear `isDynamic`).
+
+### `isDynamic`: is the remaining clock known?
+
+`TimeMan::isDynamic` means exactly one thing: **`msecUntilNextTC` holds the
+engine's real remaining clock**. It is the difference between managing a time
+budget over a game and obeying a per-search limit (fixed move time, fixed
+depth, node count, analysis).
+
+Only commands that give the remaining clock set it: UCI `wtime`/`btime` (for
+the side to move) and XBoard `level`/`time`. Everything that does not give it
+clears it together with `msecUntilNextTC = -1`: UCI `go` before parsing,
+XBoard `st`/`sd`, and the developer tools (`-analyze`, test suites, data
+conversion). An increment (`winc`/`binc`) or a move count (`movestogo`) alone
+does not tell how much time is left, so it does not set the flag.
+
+Readers rely on that meaning:
+
+| Reader | Use of `isDynamic` |
+|---|---|
+| `getNextMSecPerMove()`, repeating control | Divide the remaining clock (dynamic) rather than the nominal control (static; only reached by `-timeTest` simulations of repeating controls). |
+| `getNextMSecPerMove()`, UCI moves-to-go and sudden death | Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error, for instance for `go movestogo 40` or `go btime ...` while White is to move. |
+| `getCurrentMoveMs()` | Apply the move-difficulty and position-evolution time adjustments, which are capped by a fraction of the remaining clock. |
+| `searchDriver()` | Forced-move detection (`isFiniteTimeSearch`), the iteration-emergency trigger and the "not enough time for the next depth" stop. A fixed `movetime` or depth search is neither extended nor cut short by them. |
+
+`maxTime = min(msecUntilNextTC - margin, 7 * targetTime)` also reads the
+remaining clock, so a control branch can only produce a sensible cap when the
+flag is set.
 
 The `MinMoveOverHead` option (`DynamicConfig::moveOverHead`, default 50 ms,
 range 10 to 1000 ms) is the minimum safety margin. Out-of-range values are
@@ -99,9 +123,9 @@ rejected with a warning and leave the previous value in place.
 |---|---|
 | Fixed nodes (`maxNodes > 0`) | `targetTime = maxTime = INFINITETIME` (30 days); node counting drives stopping. |
 | Fixed move time (`msecPerMove > 0`) | `targetTime = maxTime = msecPerMove`, returned immediately (no overhead subtraction). This branch also covers `depth`, `mate`, `infinite` and `sd`, which use `INFINITETIME`. |
-| Repeating control (`nbMoveInTC > 0`, XBoard `level` with moves) | Static: `(msecInTC + nbMoveInTC*inc - moveOverHead) / nbMoveInTC`. Dynamic (after `time`): `(remaining + k*inc - margin) / k` with `k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)` moves until the next control. |
-| UCI moves-to-go (`moveToGo > 0`) | `(remaining + moveToGo*inc - margin) / moveToGo`, times the pondering correction. |
-| Sudden death (otherwise) | Divide by an estimated move horizon and add an increment bonus, times the pondering correction (below). |
+| Repeating control (`nbMoveInTC > 0`, XBoard `level` with moves) | Dynamic (normal case, `isDynamic` set by `level`/`time`): `(remaining + k*inc - margin) / k` with `k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)` moves until the next control. Static (`-timeTest` simulation only): `(msecInTC + nbMoveInTC*inc - moveOverHead) / nbMoveInTC`. |
+| UCI moves-to-go (`moveToGo > 0`) | `(remaining + moveToGo*inc - margin) / moveToGo`, times the pondering correction. Requires `isDynamic`. |
+| Sudden death (otherwise) | Divide by an estimated move horizon and add an increment bonus, times the pondering correction (below). Requires `isDynamic`. |
 
 The dynamic margin is 1% of the remaining time, clamped between
 `moveOverHead` and 3000 ms:
@@ -185,7 +209,7 @@ Before iterative deepening, `searchDriver()` can bypass the search:
 
 `getCurrentMoveMs()` returns `INFINITETIME` while the main worker is pondering
 or analysing. Otherwise, only when a remaining clock is known
-(`msecUntilNextTC > 0`), it applies the difficulty categories:
+(`TimeMan::isDynamic`), it applies the difficulty categories:
 
 | Signal | Effect on `currentMoveMs` |
 |---|---|
@@ -215,8 +239,8 @@ cap prevents it from exceeding the requested time).
 When only one legal move exists, searching deeply is pointless. The driver
 detects this with a one-ply root search, performed only by the main worker of
 a single-process, single-PV, finite-clock search (`isFiniteTimeSearch`: no node
-or skill depth limit, `currentMoveMs < INFINITETIME`, a known remaining clock,
-not pondering/analysing) with `currentMoveMs > 100`:
+or skill depth limit, `currentMoveMs < INFINITETIME`, a known remaining clock
+(`isDynamic`), not pondering/analysing) with `currentMoveMs > 100`:
 
 ```cpp
 _data.score = pvs<true>(matedScore(0), matingScore(0), p, 1, 0, _data.pv, _data.seldepth, 0, isInCheck, false); // depth 1 search to get real valid moves

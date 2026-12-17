@@ -197,25 +197,18 @@ void processCommand(const std::string & command) {
                else if (param == "winc") {
                   int t;
                   iss >> t;
-                  if (COM::position.c == Co_White) {
-                     TimeMan::msecInc   = t;
-                     TimeMan::isDynamic = true;
-                  }
+                  if (COM::position.c == Co_White) { TimeMan::msecInc = t; }
                }
                else if (param == "binc") {
                   int t;
                   iss >> t;
-                  if (COM::position.c == Co_Black) {
-                     TimeMan::msecInc   = t;
-                     TimeMan::isDynamic = true;
-                  }
+                  if (COM::position.c == Co_Black) { TimeMan::msecInc = t; }
                }
                else if (param == "movestogo") {
                   noParam = false;
                   int t;
                   iss >> t;
-                  TimeMan::moveToGo  = t;
-                  TimeMan::isDynamic = true;
+                  TimeMan::moveToGo = t;
                }
                else if (param == "ponder") { state = COM::st_pondering; }
                else if (param == "mate") {
