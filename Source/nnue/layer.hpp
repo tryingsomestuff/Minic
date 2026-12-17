@@ -49,6 +49,12 @@ struct Layer {
       return *this;
    }
 
+   Layer<NT, dim0, dim1, Q>& clear_() {
+      std::fill(std::begin(W), std::end(W), WT {0});
+      std::fill(std::begin(b), std::end(b), BT {0});
+      return *this;
+   }
+
    // non copyable
    Layer<NT, dim0, dim1, Q>& operator=(const Layer<NT, dim0, dim1, Q>& other) = delete;
    Layer<NT, dim0, dim1, Q>& operator=(Layer<NT, dim0, dim1, Q>&& other) = delete;

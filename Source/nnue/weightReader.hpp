@@ -15,6 +15,11 @@ struct WeightsReader {
       return *this;
    }
 
+   [[nodiscard]] bool hasMoreData() const {
+      assert(file);
+      return file->peek() != std::istream::traits_type::eof();
+   }
+
    template<typename T> 
    WeightsReader<NT>& streamW(T* dst, const size_t request, [[maybe_unused]] size_t dim0, [[maybe_unused]] size_t dim1) {
       assert(file);

@@ -597,10 +597,12 @@ From `NNUEEval::propagate`
 **Caveats.**
 - The value is stored in `EvalData::uncertainty` and nothing in search reads
   it. Enabling the macro only costs time.
-- Without the macro, the loader accepts both the plain (151049100 bytes) and
-  the uncertainty-carrying (151049300 bytes) file sizes and ignores the tail.
-  With the macro, both expected sizes are 151049300, so **plain nets are
-  rejected**.
+- Both the plain (151049100 bytes) and the uncertainty-carrying (151049300
+  bytes) file sizes are accepted. Without the macro the tail is ignored. With
+  it, `NNUEWeights::load()` reads the head when the stream still has data, and
+  otherwise zeroes `fc3_uncertainty` (with a warning): log-variance 0 gives
+  variance 1, the same value as without the macro, so plain nets, including
+  the embedded one, evaluate identically.
 - See [uncertainty](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/evaluation.md#uncertainty-available-scaffolding-not-active-selectivity).
 
 ### Weight prefetching (`WITH_NNUE_PREFETCH`)

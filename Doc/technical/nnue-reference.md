@@ -680,7 +680,8 @@ for (auto & l : innerLayer) l.fc1.load_(ws);
 for (auto & l : innerLayer) l.fc2.load_(ws);
 for (auto & l : innerLayer) l.fc3.load_(ws);
 #ifdef WITH_NNUE_UNCERTAINTY
-for (auto & l : innerLayer) l.fc3_uncertainty.load_(ws);
+if (ws.hasMoreData()) { for (auto & l : innerLayer) l.fc3_uncertainty.load_(ws); }
+else                  { for (auto & l : innerLayer) l.fc3_uncertainty.clear_(); } // neutral head
 #endif
 ```
 
@@ -688,8 +689,9 @@ The version is `0xc0ffee03`; byte-size and version checks determine compatibilit
 The Python exporter obtains these four bytes by reinterpreting the hexadecimal
 constant as a big-endian float and storing it as the first float32 of the file
 (so that a little-endian reader sees `0xc0ffee03`).
-A head-disabled engine accepts the optional tail and ignores it. Enabling the
-head expects that tail and does not supply learned weights for an older file.
+A head-disabled engine accepts the optional tail and ignores it. A head-enabled
+engine reads the tail when present; for an older file without it, it does not
+invent learned weights but uses a zero head (variance 1).
 The Python exporter always writes the head, so its files have the larger size.
 
 The byte stream uses native numeric representations; it is not a checksummed,
@@ -710,9 +712,9 @@ chapter holds the full inventory and caveats:
 
 - **Uncertainty head** (`//#define WITH_NNUE_UNCERTAINTY` in
   [config.hpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp)),
-  disabled by default. Defining it adds `fc3_uncertainty` to each bucket and
-  makes the loader require the 151049300-byte format, so head-less nets are
-  rejected. Search does not read the resulting `EvalData::uncertainty`.
+  disabled by default. Defining it adds `fc3_uncertainty` to each bucket; the
+  head is read from 151049300-byte nets and set to a neutral zero head
+  (variance 1) for head-less nets. Search does not read the resulting `EvalData::uncertainty`.
 - **Row prefetching** (`//#define WITH_NNUE_PREFETCH`), disabled by default.
   It prefetches the rows that the next incremental update touches.
 - **Alternative buckets**: the king-square table (up to 7 buckets) and the

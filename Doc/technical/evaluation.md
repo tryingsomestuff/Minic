@@ -457,9 +457,11 @@ string (base version, short revision identifier and an optional `-dirty` suffix)
 The file comes from the `NNUEFile` option (`none` or empty selects the HCE, and
 `embedded` selects a network compiled into the binary when the build provides one).
 Expected file sizes are 151049100 bytes
-without the optional head and 151049300 with it. A head-disabled build accepts
-either and ignores the trailing head; a head-enabled build expects the larger
-format. Filesystem-disabled builds omit the disk file-size check.
+without the optional head and 151049300 with it. Both sizes are accepted with
+or without the head gate. A head-disabled build ignores the trailing head; a
+head-enabled build reads it when present, and otherwise uses a zero head
+(log-variance 0, so variance 1, the same value as without the gate).
+Filesystem-disabled builds omit the disk file-size check.
 
 The on-disk parameters are floats, quantized during loading. The large input
 matrices account for most of the file size; the inference representation is

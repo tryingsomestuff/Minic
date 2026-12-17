@@ -39,20 +39,23 @@ template<typename NT, bool Q> struct NNUEWeights {
       for (auto & l : innerLayer) l.fc2.load_(ws);
       for (auto & l : innerLayer) l.fc3.load_(ws);
 #ifdef WITH_NNUE_UNCERTAINTY
-      for (auto & l : innerLayer) l.fc3_uncertainty.load_(ws);
+      if (ws.hasMoreData()) {
+         for (auto & l : innerLayer) l.fc3_uncertainty.load_(ws);
+      }
+      else {
+         // standard net: a zero head gives log-variance 0, i.e. variance 1 as without WITH_NNUE_UNCERTAINTY
+         Logging::LogIt(Logging::logWarn) << "Net has no uncertainty head, using a neutral one (variance 1)";
+         for (auto & l : innerLayer) l.fc3_uncertainty.clear_();
+      }
 #endif
       return *this;
    }
 
    static bool load(const std::string& path, NNUEWeights<NT, Q>& loadedWeights) {
       [[maybe_unused]] constexpr uint32_t expectedVersion {0xc0ffee03};
-#ifdef WITH_NNUE_UNCERTAINTY
-      [[maybe_unused]] constexpr int      expectedSizeA   {151049300}; // net size + 4 for version (with uncertainty layer)
-      [[maybe_unused]] constexpr int      expectedSizeB   {151049300};
-#else
+      // accept nets with or without the uncertainty head; without WITH_NNUE_UNCERTAINTY the extra tail is ignored
       [[maybe_unused]] constexpr int      expectedSizeA   {151049100}; // net size + 4 for version (without uncertainty layer)
-      [[maybe_unused]] constexpr int      expectedSizeB   {151049300}; // also accept uncertainty nets and ignore extra tail bytes
-#endif
+      [[maybe_unused]] constexpr int      expectedSizeB   {151049300}; // net size + 4 for version (with uncertainty layer)
       [[maybe_unused]] constexpr bool     withVersion     {true}; // used for backward compatiblity and debug
 
       if (path != "embedded") { // read from disk

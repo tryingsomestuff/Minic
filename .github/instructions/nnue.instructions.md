@@ -15,6 +15,6 @@ References: [nnue-reference.md](../../Doc/technical/nnue-reference.md), [evaluat
 - `associateEvaluator()` marks the evaluator dirty, and reset/update clears it. Propagation asserts it is not dirty: dirty is a validity marker, not an automatic repair.
 - King moves (and castling) rebuild that perspective's accumulator, and castling must also move the rook features. Ordinary moves insert/erase rows in both perspectives.
 - A null-move child keeps the parent's evaluator, and only the side-to-move order differs.
-- `WITH_NNUE_UNCERTAINTY` makes the loader require the larger format, so head-less networks, including the default embedded one, are rejected. Search does not read `EvalData::uncertainty`.
+- `WITH_NNUE_UNCERTAINTY` reads the head when the net has one, and otherwise uses a zero head (variance 1, same as without the gate), so standard networks still load. Search does not read `EvalData::uncertainty`.
 - `WITH_NNUE_PREFETCH` changes memory scheduling only.
 - To validate: compare trainer output, exported scalar/SIMD inference and incremental-vs-reset values (`DEBUG_NNUE_UPDATE`) over quiet, capture, en passant, promotion, king and castling moves, both buckets and both sides to move. Do this before treating the change as a search/Elo experiment.
