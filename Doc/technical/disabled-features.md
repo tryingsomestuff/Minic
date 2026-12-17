@@ -89,7 +89,7 @@ From `Searcher::pvs` in
 - IID runs after IIR, so `iidMinDepth` (7, PV nodes) and `iidMinDepth2` (10,
   cut nodes) are compared with the already-reduced depth.
 - Both IID and IIR increment the same `sid_iid` counter.
-- `iidMinDepth3` (3) is defined and registered as a tuning option, but no code reads it.
+- `iidMinDepth` and `iidMinDepth2` are only read by this disabled block.
 - After the internal search, the block refreshes TT-derived flags and possibly
   `evalScore`/`pruningEval`. A re-enabled IID therefore also changes the
   pruning inputs for the rest of the node.
@@ -280,10 +280,6 @@ Exact formulas:
 | Move eligibility | `/*pvsData.isNotPawnEndGame &&*/` in `isPrunable`/`isReductible` | Stop pruning/reducing in pawn endgames |
 | Root first moves | `/*+2*pvsData.rootnode*/` in `earlyMove` | Treat more root moves as "early" (not reduced) |
 
-Also, `nullMoveMargin2` (0) and `lmrLateExtensionMargin` (64) are defined in
-[searchConfig.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/searchConfig.cpp)
-but no search code reads them. Only `nullMoveMargin2` is registered as a
-tuning option; changing it has no effect.
 `probCutThreshold` and `randomAggressiveReductionFactor` exist only as
 commented declarations.
 
@@ -543,13 +539,12 @@ skipped completely unless `styleForwardness != 50` (`withForwadness`).
 
 **Enable.** UCI options `StyleComplexity`, `StyleForwardness`, and also
 `StyleAttack`, `StyleDevelopment`, `StyleMaterial`, `StyleMobility`,
-`StylePositional`, all 0..100.
+`StylePawnStruct`, `StylePositional`, all 0..100.
 
 **Caveats.**
-- `stylePawnStruct` is read by `eval()` but has **no** UCI option or
-  command-line key, so it stays 50 without a source edit.
 - `DynamicConfig::stylized` is recomputed by `EvalFeatures::callBack()` and
-  read nowhere.
+  read nowhere; it is kept for a possible future shortcut when every style
+  value is neutral.
 - Style only affects the HCE path. When NNUE evaluates the position, it has no
   effect. Details:
   [style, initiative and final scaling](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/classical-evaluation-reference.md#style-initiative-and-final-scaling).

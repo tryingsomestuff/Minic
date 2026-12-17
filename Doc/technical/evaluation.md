@@ -576,7 +576,6 @@ chapter; the evaluation-related items are:
 |---|---|---|
 | Complexity term (HCE) | Computed, but its MG style factor is `(styleComplexity - 50) / 50 = 0` at the default 50. | UCI `StyleComplexity` other than 50. |
 | Forwardness term (HCE) | Skipped unless `styleForwardness != 50`. | UCI `StyleForwardness`. |
-| Pawn-structure style | `stylePawnStruct` is read but has no UCI option, so it stays 50. | Source edit. |
 | `forbidNNUE()` | Its opposite-bishop rule is commented out; it always returns false. | Uncomment the rule (runtime `forceNNUE` still overrides it). |
 | `Ter_Draw` material class | Handled in `eval()`, but no material-table entry is assigned it. | Classify entries in `material.cpp`. |
 | Uncertainty head | `//#define WITH_NNUE_UNCERTAINTY` in `config.hpp`; nothing in search reads the value. | Define the macro and use a net that contains the head. |

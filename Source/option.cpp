@@ -369,6 +369,7 @@ void registerCOMOptions() { // options exposed to GUI
    _keys.emplace_back(k_int,   w_spin,  "StyleDevelopment"            , &DynamicConfig::styleDevelopment               , (int)0   , (int)100                                    , &EvalFeatures::callBack);
    _keys.emplace_back(k_int,   w_spin,  "StyleMaterial"               , &DynamicConfig::styleMaterial                  , (int)0   , (int)100                                    , &EvalFeatures::callBack);
    _keys.emplace_back(k_int,   w_spin,  "StyleMobility"               , &DynamicConfig::styleMobility                  , (int)0   , (int)100                                    , &EvalFeatures::callBack);
+   _keys.emplace_back(k_int,   w_spin,  "StylePawnStruct"             , &DynamicConfig::stylePawnStruct                , (int)0   , (int)100                                    , &EvalFeatures::callBack);
    _keys.emplace_back(k_int,   w_spin,  "StylePositional"             , &DynamicConfig::stylePositional                , (int)0   , (int)100                                    , &EvalFeatures::callBack);
    _keys.emplace_back(k_int,   w_spin,  "StyleForwardness"            , &DynamicConfig::styleForwardness               , (int)0   , (int)100                                    , &EvalFeatures::callBack);
 
@@ -390,7 +391,6 @@ void registerCOMOptions() { // options exposed to GUI
    _keys.emplace_back(k_depth, w_spin, "nullMoveMinDepth"                  , &SearchConfig::nullMoveMinDepth                    , DepthType(0)    , DepthType(30)      );
    _keys.emplace_back(k_depth, w_spin, "nullMoveVerifDepth"                , &SearchConfig::nullMoveVerifDepth                  , DepthType(0)    , DepthType(30)      );
    _keys.emplace_back(k_score, w_spin, "nullMoveMargin"                    , &SearchConfig::nullMoveMargin                      , ScoreType(-500) , ScoreType(500)     );
-   _keys.emplace_back(k_score, w_spin, "nullMoveMargin2"                   , &SearchConfig::nullMoveMargin2                     , ScoreType(-500) , ScoreType(500)     );
    _keys.emplace_back(k_score, w_spin, "nullMoveReductionInit"             , &SearchConfig::nullMoveReductionInit               , ScoreType(1)    , ScoreType(10)      );
    _keys.emplace_back(k_score, w_spin, "nullMoveReductionDepthDivisor"     , &SearchConfig::nullMoveReductionDepthDivisor       , ScoreType(1)    , ScoreType(10)      );
    _keys.emplace_back(k_score, w_spin, "nullMoveDynamicDivisor"            , &SearchConfig::nullMoveDynamicDivisor              , ScoreType(1)    , ScoreType(1500)    );
@@ -421,7 +421,6 @@ void registerCOMOptions() { // options exposed to GUI
 
    _keys.emplace_back(k_depth, w_spin, "iidMinDepth"                       , &SearchConfig::iidMinDepth                         , DepthType(0)    , DepthType(30)      );
    _keys.emplace_back(k_depth, w_spin, "iidMinDepth2"                      , &SearchConfig::iidMinDepth2                        , DepthType(0)    , DepthType(30)      );
-   _keys.emplace_back(k_depth, w_spin, "iidMinDepth3"                      , &SearchConfig::iidMinDepth3                        , DepthType(0)    , DepthType(30)      );
    _keys.emplace_back(k_depth, w_spin, "probCutMinDepth"                   , &SearchConfig::probCutMinDepth                     , DepthType(0)    , DepthType(30)      );
    _keys.emplace_back(k_depth, w_spin, "probCutSearchDepthFactor"          , &SearchConfig::probCutSearchDepthFactor            , DepthType(0)    , DepthType(30)      );
    _keys.emplace_back(k_int  , w_spin, "probCutMaxMoves"                   , &SearchConfig::probCutMaxMoves                     , 0               , 30                 );

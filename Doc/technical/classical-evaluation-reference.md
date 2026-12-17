@@ -632,7 +632,6 @@ chapter:
 - The complexity group is multiplied by 0 at the default `StyleComplexity` 50,
   and forwardness is skipped while `StyleForwardness` is 50 (both disabled by
   default, enabled through those UCI options).
-- `stylePawnStruct` is used by the style scaling but has no UCI option.
 - `scalingFactorQueenNoQueenSlope` is tuned to 0, so the queen-versus-no-queen
   scale ignores the minor-piece count.
 - The `Ter_Draw` classification is handled but never assigned; material draws

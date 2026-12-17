@@ -25,7 +25,7 @@ Four kinds of switches appear below:
 |---|---|---|
 | Per-term toggles `enable...` | Local `constexpr bool` in `depthPolicy()`, tested with `if constexpr`; a false term is not compiled. | Edit the constant in searcherPVS.hpp and rebuild. |
 | Technique flags `SearchConfig::do...` | `inline const bool` in searchConfig.hpp. They are **not** search-tuning options. | Edit the constant and rebuild. |
-| Numeric parameters | `SearchConfig` variables declared `CONST_SEARCH_TUNING`: `const` normally, mutable and (almost all) registered as UCI options when `WITH_SEARCH_TUNING` is defined in [config.hpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp); `ttMaxFiftyValideDepth` and `lmrLateExtensionMargin` are never registered. `lmpLimit`/`lmpMaxDepth` are plain `const` and never options. | Tuning build, or edit searchConfig.cpp. |
+| Numeric parameters | `SearchConfig` variables declared `CONST_SEARCH_TUNING`: `const` normally, mutable and (almost all) registered as UCI options when `WITH_SEARCH_TUNING` is defined in [config.hpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp); `ttMaxFiftyValideDepth` is never registered. `lmpLimit`/`lmpMaxDepth` are plain `const` and never options. | Tuning build, or edit searchConfig.cpp. |
 | Commented-out code | Blocks and lines inside comments. | Restore the code (and, where noted, its parameter). |
 
 The current flags are: `doWindow`, `doPVS`, `doNullMove`, `doFutility`,
@@ -297,7 +297,6 @@ captures stay in `moves` and keep their scores in the main loop.
 `d >= 7` (`iidMinDepth`) or a cut node with `d >= 10` (`iidMinDepth2`) would run
 `pvs<pvnode>(alpha, beta, p, d / 2, ...)` on the same position, re-read the TT
 entry, refresh the TT flags and possibly the TT score substitution.
-`iidMinDepth3` is declared but unused.
 
 ## Three move-search paths
 
@@ -775,7 +774,6 @@ All disabled by default:
 | Partial sorting off | `USE_PARTIAL_SORT` is defined; the alternative `pvs()` branch calls `MoveSorter::scoreAndSort(moves)` without a sorter object | Needs fixing before disabling partial sorting. |
 | Horizon correction | `WITH_HORIZON_CORRHIST` undefined | `horizonCorrection()` returns 0. |
 | Beta-cut statistics | `WITH_BETACUTSTATS` undefined | Statistics only, via `updateStatBetaCut()`. |
-| Unused parameters | `nullMoveMargin2`, `iidMinDepth3` (tuning options) and `lmrLateExtensionMargin` (not even an option) | Declared but read nowhere. |
 | Eligibility tweaks | Commented terms: `isNotPawnEndGame` in `isPrunable`/`isReductible`, `!isKnownEndGame` for null move and ProbCut, `+2*rootnode` in `earlyMove` | No pruning/reduction in pawn endgames; no null move or ProbCut in recognized endgames; three "early" (unreduced, full-window) moves at the root. |
 | Classic qsearch delta margin | `qDeltaMargin()`/`bestCapture()` in searcherQSearch.cpp have no caller | Margin for node-level delta pruning: a pawn (a queen if the side to move has a pawn on its seventh rank) plus a queen if the opponent has one, else a rook; a stand pat that far below alpha would allow an immediate return. |
 | Evasions in `qsearchNoPruning()` | Commented `GP_all` generation in check | The developer-tool qsearch would search evasions instead of captures only when in check. |
