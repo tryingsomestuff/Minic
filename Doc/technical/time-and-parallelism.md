@@ -341,8 +341,8 @@ booming/moobing expression commented out; and the LMR toggle
 `enableReduceLessOnEmergencyDefence` is `false`. They are disabled by default.
 Re-enabling the depth correction means restoring the commented expressions;
 note that `depthCorrection` is added to the depth index of `lmpLimit`, whose
-second dimension has `lmpMaxDepth + 1 = 11` entries, so a correction of 1 at
-depth 10 would index past the table. See
+second dimension has `lmpMaxDepth + 1 = 11` entries; the index is clamped to
+`lmpMaxDepth`, so a correction of 1 at depth 10 reuses the last entry. See
 [disabled features](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/disabled-features.md#iteration-emergency-and-game-history-depth-corrections).
 
 ## Iterative deepening and aspiration windows

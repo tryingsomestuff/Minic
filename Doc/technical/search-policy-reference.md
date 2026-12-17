@@ -629,7 +629,7 @@ For a later move, in this order:
 2. `skipCap && isPrunableBadCap`: skip.
 3. If `isPrunableStdNoCheck`:
    - `futility`: set `skipQuiet`, skip;
-   - `lmp && n > lmpLimit[improving][d + depthCorrection]`: set `skipQuiet`, skip;
+   - `lmp && n > lmpLimit[improving][min(d + depthCorrection, lmpMaxDepth)]`: set `skipQuiet`, skip;
    - `historyPruning && s < historyPruningCoeff.threshold(d, g, improving, cutNode)`:
      set `skipQuiet`, skip;
    - `CMHPruning && isCMHBad(..., CMHMargin = -256)`: skip this move only
@@ -770,8 +770,8 @@ All disabled by default:
 | TT store of Syzygy hits | Commented | Store WDL results at `MAX_DEPTH`. |
 | Root tablebase move set | Commented in [egt.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/egt.cpp) | Keep every root move preserving the WDL result instead of Fathom's single move. |
 | Danger selectivity | `isDangerPrune`, `isDangerForwardPrune`, `isDangerRed` only count statistics | Thresholds `dangerLimit*` (16) have no search effect. |
-| `depthCorrection` | Emergency flags forced false, asymmetry and situation terms 0 | Would shift the LMP index. `lmpLimit` has 11 columns, so a correction of 1 at depth 10 would index out of bounds: clamp the index before re-enabling. |
-| Partial sorting off | `USE_PARTIAL_SORT` is defined; the alternative `pvs()` branch calls `MoveSorter::scoreAndSort(moves)` without a sorter object | Needs fixing before disabling partial sorting. |
+| `depthCorrection` | Emergency flags forced false, asymmetry and situation terms 0 | Would shift the LMP index; the index is clamped to `lmpMaxDepth`, so re-enabling cannot read past `lmpLimit`. |
+| Partial sorting off | `USE_PARTIAL_SORT` is defined | Undefining it uses a full sort of the move list (`ms.scoreAndSort(moves)`) with the same scoring. |
 | Horizon correction | `WITH_HORIZON_CORRHIST` undefined | `horizonCorrection()` returns 0. |
 | Beta-cut statistics | `WITH_BETACUTSTATS` undefined | Statistics only, via `updateStatBetaCut()`. |
 | Eligibility tweaks | Commented terms: `isNotPawnEndGame` in `isPrunable`/`isReductible`, `!isKnownEndGame` for null move and ProbCut, `+2*rootnode` in `earlyMove` | No pruning/reduction in pawn endgames; no null move or ProbCut in recognized endgames; three "early" (unreduced, full-window) moves at the root. |

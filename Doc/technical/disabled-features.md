@@ -318,15 +318,15 @@ From `Searcher::pvs`:
 ```
 
 `depthCorrection` has one consumer: the LMP index
-`SearchConfig::lmpLimit[pvsData.improving][depth + depthCorrection]`. A
+`SearchConfig::lmpLimit[pvsData.improving][min(depth + depthCorrection, lmpMaxDepth)]`. A
 non-zero correction would allow more quiet moves before late move pruning.
 `pvsData.isBoomingAttack`, `isBoomingDefend`, `isMoobingAttack` and
 `isMoobingDefend` are computed at each node but read nowhere else.
 
 **Caveat.** `lmpLimit` has `lmpMaxDepth + 1` = 11 columns and LMP is active
-for `depth <= lmpMaxDepth` (10). With `depthCorrection == 1` at depth 10 the
-index would be 11, **out of bounds**. Clamp the index before you re-enable any
-of these corrections.
+for `depth <= lmpMaxDepth` (10). The lookup clamps `depth + depthCorrection`
+to `lmpMaxDepth`, so a correction of 1 at depth 10 reuses the last column
+instead of reading past the table.
 
 ### Danger-based pruning thresholds
 
@@ -806,7 +806,7 @@ surrounding code changed after them. A sound procedure, also described in
 3. **Correctness first.** Build, run `pytest -q -s Test/test.py` (perft, SEE,
    eval, KPK, UCI smoke tests) after `make dist`. For anything touching
    indices, run a debug or sanitizer build (`Tools/build/dosanitize`). The LMP
-   index above is an example of a latent out-of-bounds access.
+   index above was an example of a latent out-of-bounds access, now clamped.
 4. **Fixed-node comparison.** Compare `bench` node counts and fixed-node
    matches. This isolates the effect on search shape from speed effects.
 5. **Timed matches.** Only then play time-controlled games (short and longer

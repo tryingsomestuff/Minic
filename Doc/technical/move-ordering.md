@@ -389,9 +389,9 @@ engine-wide inventory, with enabling instructions, is
 
 `USE_PARTIAL_SORT` is defined in
 [config.hpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp).
-The alternative full-sort branch of the `pvs()` move loop calls
-`MoveSorter::scoreAndSort(moves)`, a non-static member, without a sorter
-object, so undefining the macro requires fixing that branch first.
+Undefining it selects the full-sort branch of the `pvs()` move loop, which
+builds the same `MoveSorter` (same TT entry and refutation) and calls
+`ms.scoreAndSort(moves)`, so the two picking strategies can be compared.
 
 ## Ordering score as a selectivity input
 
