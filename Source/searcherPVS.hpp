@@ -1219,16 +1219,16 @@ ScoreType Searcher::pvs(ScoreType                    alpha,
    }
    if (moves.empty()) return pvsData.isInCheck ? matedScore(height) : drawScore(p, height);
 
-#ifdef USE_PARTIAL_SORT
    MoveSorter ms(*this, p, evalData.gp, height, pvsData.cmhPtr, true, pvsData.isInCheck, pvsData.validTTmove ? &e : nullptr,
                  refutation != INVALIDMINIMOVE && isCapture(Move2Type(refutation)) ? refutation : INVALIDMINIMOVE);
+#ifdef USE_PARTIAL_SORT
    ms.score(moves);
    size_t offset = 0;
    const Move* it = nullptr;
    //if(!pvsData.cutNode) ms.sort(moves); // we expect one of the first best move to fail high on cutNode
    while ((it = ms.pickNextLazy(moves, offset/*, !pvsData.cutNode*/)) && !stopFlag) {
 #else
-   MoveSorter::scoreAndSort(moves);
+   ms.scoreAndSort(moves);
    for (auto it = moves.begin(); it != moves.end() && !stopFlag; ++it) {
 #endif
 
