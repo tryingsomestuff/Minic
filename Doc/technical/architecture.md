@@ -155,7 +155,7 @@ complete inventory, including search and evaluation switches, is in
 | `WITH_FMTLIB` | Colored "pretty" console output in CLI mode (`Pretty::init()`) and formatted search display. | Needs the `fmt` library; `build.sh` adds `-lfmt` only when the line is uncommented in `config.hpp`. |
 | `WITH_PGN_PARSER` | `-pgn <file>` command that converts a PGN file into an EPD-like `<file>.edp` position file. | Developer data tool, unrelated to play. |
 | `WITHOUT_FILESYSTEM` | For compilers lacking `std::filesystem`. | Also disables `WITH_GENFILE` and `WITH_DATA2BIN` and the network file-size check before loading. |
-| `LIMIT_THREADS_TO_PHYSICAL_CORES` | Caps `Threads` in `ThreadPool::setup()`. | The cap is `std::thread::hardware_concurrency()`, which counts logical, not physical, cores. |
+| `LIMIT_THREADS_TO_HARDWARE_THREADS` | Caps `Threads` in `ThreadPool::setup()`. | The cap is `std::thread::hardware_concurrency()`, i.e. logical CPUs (SMT/hyper-threads included), not physical cores. |
 | `REPRODUCTIBLE_RESULTS` | Clears TT, pawn caches and all histories before every search, not only at new games. | Makes consecutive searches independent, at a strength cost; see [reset policy](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/tables-and-history.md#reset-policy). |
 | `WITH_TIMER` | `START_TIMER`/`STOP_AND_SUM_TIMER` accumulate `rdtsc` ticks per engine function and `Timers::Display()` prints them. | Without it the macros and `Display()` are empty. |
 | `WITH_BETACUTSTATS` | Classifies each PVS beta cutoff by move category (TT, good capture, killers, counter...) and prints the breakdown after `bench`/`benchBig`. | Both the collection (`updateStatBetaCut()` in PVS) and the display are gated. |

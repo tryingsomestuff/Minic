@@ -675,7 +675,7 @@ Background: [time and parallelism](https://github.com/tryingsomestuff/Minic/blob
 | Search-side emergency and booming corrections | Hard-wired `false`/`0` in `pvs` | Time-side use is active; search-side use is disabled (see [above](#iteration-emergency-and-game-history-depth-corrections)) |
 | Booming time bonus | `emergencyFactorBoomHistory = 1` in [definition.hpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/definition.hpp) | `PE_boomingAttack/Defence` multiply the move time by 1. The branch can only cap time at `msecUntilNextTC / maxStealDivisor`; it never extends it |
 | Easy move | `MD_easy`, `easyMoveMargin` | Never set (see ordering remnants) |
-| Thread count clamp | `//#define LIMIT_THREADS_TO_PHYSICAL_CORES` | Clamps `Threads` to `std::thread::hardware_concurrency()`. **Caveat:** that function reports logical CPUs (hyper-threads included), not physical cores as the name says |
+| Thread count clamp | `//#define LIMIT_THREADS_TO_HARDWARE_THREADS` | Clamps `Threads` to `std::thread::hardware_concurrency()`, i.e. logical CPUs (hyper-threads included), so SMT can still be used |
 | Thread-parity LMR | `enableThreadBaseReduction` | See LMR table; the active diversification is depth skipping (`skipSize`/`skipPhase`) |
 | Distributed (multi-process) search | `//#define WITH_MPI` in `config.hpp` | See below |
 
@@ -683,7 +683,7 @@ From `ThreadPool::setup` in
 [threading.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/threading.cpp):
 
 ```cpp
-#ifdef LIMIT_THREADS_TO_PHYSICAL_CORES
+#ifdef LIMIT_THREADS_TO_HARDWARE_THREADS
    unsigned int maxThreads = std::max(1u, std::thread::hardware_concurrency());
    if (DynamicConfig::threads > maxThreads) {
 ```
@@ -763,7 +763,7 @@ disabled by default. Enable them by uncommenting and rebuilding.
 | `WITH_MPI` | See [above](#with_mpi) | |
 | `WITH_BETACUTSTATS` | `updateStatBetaCut()` classifies each beta cutoff (good/bad capture, promotion, killer 1-4, counter, other quiet); `bench`/`benchBig` print percentages | Costs a little per cutoff |
 | `REPRODUCTIBLE_RESULTS` | See [TT](#transposition-table) | |
-| `LIMIT_THREADS_TO_PHYSICAL_CORES` | See [threads](#time-management-threads-and-distributed-search) | Counts logical CPUs |
+| `LIMIT_THREADS_TO_HARDWARE_THREADS` | See [threads](#time-management-threads-and-distributed-search) | Counts logical CPUs |
 | `WITHOUT_FILESYSTEM` | Removes `std::filesystem` use: no file-size check in the NNUE loader, no `WITH_GENFILE`, no `WITH_DATA2BIN` | Set with `-D` by the Raspberry Pi and WASM build scripts, not for desktop |
 
 ### Debug gates

@@ -30,10 +30,10 @@ void ThreadPool::setup() {
    assert(DynamicConfig::threads > 0);
    Logging::LogIt(Logging::logInfo) << "Using " << DynamicConfig::threads << " threads";
    resize(0);
-#ifdef LIMIT_THREADS_TO_PHYSICAL_CORES
+#ifdef LIMIT_THREADS_TO_HARDWARE_THREADS
    unsigned int maxThreads = std::max(1u, std::thread::hardware_concurrency());
    if (DynamicConfig::threads > maxThreads) {
-      Logging::LogIt(Logging::logWarn) << "Trying to use more threads than hardware physical cores";
+      Logging::LogIt(Logging::logWarn) << "Trying to use more threads than hardware threads (logical CPUs)";
       Logging::LogIt(Logging::logWarn) << "I don't like that and will use only " << maxThreads << " threads";
       DynamicConfig::threads = maxThreads;
    }

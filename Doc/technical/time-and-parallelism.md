@@ -553,11 +553,11 @@ explicitly when adding shared state.
 
 ### Disabled thread-related features
 
-- `LIMIT_THREADS_TO_PHYSICAL_CORES` (commented out in
+- `LIMIT_THREADS_TO_HARDWARE_THREADS` (commented out in
   [config.hpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp)):
   disabled by default. When defined, `ThreadPool::setup()` caps `Threads` at
   `std::thread::hardware_concurrency()`, which counts logical hardware threads
-  (including SMT siblings), not physical cores as the name suggests. Without
+  (including SMT siblings), so hyper-threading remains usable. Without
   it the `Threads` option accepts 1 to 1023.
 - `enableThreadBaseReduction` (`constexpr false` in the LMR code of
   `searcherPVS.hpp`): disabled by default. It would add `id() % 2` to the

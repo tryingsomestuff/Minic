@@ -37,7 +37,7 @@ const std::string MinicVersion =
 //#define WITH_FMTLIB
 
 //#define WITHOUT_FILESYSTEM              // some compiler don't support whole std:filesystem
-//#define LIMIT_THREADS_TO_PHYSICAL_CORES // in order to restrict thread to the number of physical core
+//#define LIMIT_THREADS_TO_HARDWARE_THREADS // restrict threads to the number of logical CPUs (SMT/hyper-threads included)
 //#define REPRODUCTIBLE_RESULTS           // clear state table betwwen all new search (not only all new games)
 #ifndef __ANDROID__
 #define USE_SIMD_INTRIN                   // on simd architectures, use a hand written dot product
