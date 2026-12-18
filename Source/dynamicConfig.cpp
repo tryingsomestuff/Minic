@@ -4,7 +4,7 @@
 
 namespace DynamicConfig {
 bool         mateFinder       = false;
-bool         goMate           = false;
+int          goMate           = 0;
 bool         disableTT        = false;
 #if defined(WITH_SMALL_MEMORY)
 unsigned int ttSizeMb         = 2; // here in Kb in fact (SIZE_MULTIPLIER), will be converted to real size next

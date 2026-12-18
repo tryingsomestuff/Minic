@@ -720,7 +720,7 @@ member name.
 
 | UCI option (default) | Effect | Caveats from the code |
 |---|---|---|
-| `MateFinder` (false) | Disables node-level forward pruning, move pruning and LMR (`!mateFinderMode` guards in `pvs()`) to search for mates | Persistent; also `-mateFinder 1` on the command line. A UCI `go mate N` enables the same mode for that search only (`DynamicConfig::goMate`) |
+| `MateFinder` (false) | Removes the depth limit and stops the search as soon as a mate (for either side) is found; the search itself is unchanged | Persistent; also `-mateFinder 1` on the command line. A UCI `go mate N` enables the same mode for that search only, stopping at a mate in at most `N` moves (`DynamicConfig::goMate`) |
 | `UCI_LimitStrength` (false) + `UCI_Elo` (1500) | Converts Elo to `level` through a fitted cubic (`Skill::convertElo2Level`) at search start | Overwrites `Level` |
 | `Level` (100) | Below 100: depth-limited play plus MultiPV-based weakened move picking; 0 = random mover | `Skill::enabled()` is true for 1..99 |
 | `nodesBasedLevel` (false) | With `Level` 1..99, limits nodes (`Skill::limitedNodes()`) instead of depth | Main process only |

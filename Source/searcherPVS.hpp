@@ -795,9 +795,6 @@ ScoreType Searcher::pvs(ScoreType                    alpha,
    // some heuristic will depend on not-updated initial alpha
    const ScoreType alphaInit = alpha;
 
-   // user option (persistent) or "go mate" (current search only)
-   const bool mateFinderMode = DynamicConfig::mateFinder || DynamicConfig::goMate;
-
    // moves loop data
    MoveList moves;
    bool     moveGenerated    = false;
@@ -821,7 +818,7 @@ ScoreType Searcher::pvs(ScoreType                    alpha,
    // forward prunings (only at not pvnode)
    if constexpr(!pvnode){
       // removing the !isMateScore(beta) is not losing that much elo and allow for better check mate finding ...
-      if (!mateFinderMode && !pvsData.rootnode && !pvsData.isInCheck /*&& !isMateScore(beta)*/) {
+      if (!pvsData.rootnode && !pvsData.isInCheck /*&& !isMateScore(beta)*/) {
 
          // static null move
          if (SearchConfig::doStaticNullMove && !isMateScore(pruningEval) && pvsData.lessZugzwangRisk && SearchConfig::staticNullMoveCoeff.isActive(depth, pvsData.evalScoreIsHashScore) ) {
@@ -1282,8 +1279,8 @@ ScoreType Searcher::pvs(ScoreType                    alpha,
       }
       else {
          // reductions & prunings
-         const bool isPrunable           = /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !isMateScore(alpha) && !killerT.isKiller(*it, height) && !mateFinderMode;
-         const bool isReductible         = SearchConfig::doLMR && depth >= SearchConfig::lmrMinDepth && /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !mateFinderMode;
+         const bool isPrunable           = /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush && !isMateScore(alpha) && !killerT.isKiller(*it, height);
+         const bool isReductible         = SearchConfig::doLMR && depth >= SearchConfig::lmrMinDepth && /*pvsData.isNotPawnEndGame &&*/ !pvsData.isAdvancedPawnPush;
          const bool isPrunableStd        = isPrunable && pvsData.isQuiet;
          const bool isPrunableStdNoCheck = isPrunableStd && noCheck;
          const bool isPrunableCap        = isPrunable && Move2Type(*it) == T_capture && noCheck;

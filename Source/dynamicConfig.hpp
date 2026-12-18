@@ -8,8 +8,10 @@
  * GUI or CLI interaction
  */
 namespace DynamicConfig {
-extern bool         mateFinder;
-extern bool         goMate; // set only by UCI "go mate", for the current search
+extern bool         mateFinder; // stop the search as soon as a mate is found, without depth limit
+extern int          goMate;     // N of the UCI "go mate N" command for the current search, 0 otherwise
+// mate-finder mode only changes the stop criterion and the depth limit, never the search itself
+[[nodiscard]] inline bool mateFinderMode() { return mateFinder || goMate > 0; }
 extern bool         disableTT;
 extern unsigned int ttSizeMb;
 extern unsigned int ttPawnSizeMb;

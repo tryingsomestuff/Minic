@@ -605,11 +605,10 @@ bool cliManagement(const std::string & firstArg, int argc, char** argv) {
    }
 
    if (firstArg == "-mateFinder") {
+      // no depth limit: the analysis stops once a mate is found
       DynamicConfig::mateFinder = true;
-      DepthType depth = 10;
-      if (argc > 3) depth = clampIntU<DepthType>(atoi(args[3]));
       auto start = Clock::now();
-      analyze(p, depth);
+      analyze(p, MAX_DEPTH);
       auto elapsed = getTimeDiff(start);
       Logging::LogIt(Logging::logInfo) << "Analysis done in " << elapsed << "ms";
       return true;

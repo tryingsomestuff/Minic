@@ -66,7 +66,7 @@ parses:
 | `movestogo` | `moveToGo`. |
 | `movetime` | `msecPerMove`. |
 | `nodes` | `TimeMan::maxNodes`. |
-| `depth`, `mate` | Depth limit in plies; `mate <n>` searches `2n-1` plies (a mate in `n` moves) and also sets `goMate`, enabling mate-finder mode for this search; `msecPerMove = INFINITETIME`. |
+| `depth`, `mate` | `depth`: depth limit in plies. `mate <n>`: no depth limit, the search stops once a mate in at most `n` moves is found (stores `n` in `goMate`, see [mate-finder stop](#mate-finder-stop)). Both set `msecPerMove = INFINITETIME`. |
 | `infinite` | Analysis state, `msecPerMove = INFINITETIME`. |
 | `ponder` | Pondering state. |
 | none of `infinite`, `depth`, `mate`, `movetime`, `nodes`, `wtime`, `btime`, `movestogo` | Depth 10 search with infinite time (`winc`, `binc` and `ponder` do not count as parameters here). |
@@ -446,6 +446,30 @@ reaches its depth limit early, the main worker sleeps in 1 ms steps until
 allocation computed at `go ponder` applies, and elapsed time is still measured
 from the start of the ponder search, so time already spent pondering counts
 against it.
+
+### Mate-finder stop
+
+Mate-finder mode (`MateFinder` option, `-mateFinder 1`, or a UCI `go mate <n>`
+search, see `DynamicConfig::mateFinderMode()`) changes only *when* the search
+ends, never *how* it searches: pruning, reductions and extensions are those of
+an ordinary search, so finding a mate costs no more than in normal play.
+
+- The depth limit is removed (`maxDepth = MAX_DEPTH` in `searchDriver()`), so
+  a `go depth` limit or the `-mateFinder` tool depth do not apply.
+- After each completed iteration, the main worker leaves iterative deepening
+  as soon as the first line has a mate score. Being mated always stops the
+  search (no forced mate exists for the side to move); a mate for the side to
+  move stops it too, except that with `go mate <n>` it must be in at most `n`
+  moves, otherwise the search continues.
+- This exit is handled like reaching the maximum depth: `stopFlag` is not set,
+  so an analysis or ponder search still waits for `stop` or `ponderhit` before
+  `bestmove`, and time or node limits still apply.
+- The main worker's mating line is kept instead of the depth-weighted thread
+  vote, which could otherwise prefer a helper's non-mating move.
+
+Because selective search can need more nominal depth than the `2n-1` plies of
+a mate in `n`, there is no fixed depth that guarantees a mate; stopping on the
+score avoids guessing one.
 
 ## Strength limitation
 

@@ -140,7 +140,7 @@ R"(
  * -testmove [TODO] : test move application
  * -perft [pos] [depth=5] : run a perft on the given position for the given depth
  * -analyze [pos] [depth=15] : run an analysis for the given position to the given depth
- * -mateFinder [pos] [depth=10] : run an analysis in mate finder mode for the given position to the given depth
+ * -mateFinder [pos] : run an analysis of the given position without depth limit, stopping once a mate is found
  * -probe [pos] : TB probe
  * -kpk [pos] : KPK probe
  Use --help_test do display available test suites (depends on compilation option)

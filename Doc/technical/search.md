@@ -247,10 +247,7 @@ zero. As a result `depthCorrection`, added to the LMP depth index, is always 0.
 *Forward pruning* abandons a node or a move before searching it, on the basis
 of static evidence. It is unsound by nature: it saves a large amount of work
 at the cost of occasionally missing a tactic. Minic applies the following
-node-level tests only at non-PV, non-root nodes that are not in check, and
-never in mate-finder mode (the `MateFinder` runtime option, disabled by default,
-or a UCI `go mate` search; both turn
-off forward pruning and LMR for mate search).
+node-level tests only at non-PV, non-root nodes that are not in check.
 
 | Mechanism | Idea | Minic implementation |
 |---|---|---|
@@ -612,7 +609,7 @@ and inventoried across the whole engine in
 | Check extension at the horizon (search checked leaves at depth 1) | Commented-out line before the qsearch call |
 | No pruning/reduction in pawn endgames, no null move/ProbCut in known endgames, more "early" root moves | Commented-out eligibility terms |
 | Classic node-level qsearch delta margin (`qDeltaMargin()`) | Function without caller |
-| Mate finder mode | Runtime option `MateFinder`, false by default |
+| Mate finder mode (stop criterion only) | Runtime option `MateFinder`, false by default |
 
 ## Selected current defaults
 

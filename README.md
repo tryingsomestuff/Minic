@@ -311,7 +311,7 @@ Other available options (depending on compilation options, see config.hpp) are m
 * -perft <"fen"> depth : perft on the given position and depth
 * -analyze <"fen"> depth : analysis on the given position and depth
 * -qsearch <"fen"> : just a qsearch ...
-* -mateFinder <"fen"> depth : same as analysis but without prunings in search
+* -mateFinder <"fen"> : analysis without depth limit, stopping as soon as a mate is found
 * -pgn <file> : extraction tool to build tuning data
 * -tuning <file> : run an evaluation tuning session (a.k.a. Texel tunings)
 * -selfplay \[depth\] \[number of games\] (default are 15 and 1): launch some selfplay game with genfen activated
@@ -383,7 +383,7 @@ Then use the Minic -pgn2bin option to get a binary-format SFEN file. Note that p
 
 #### Other options
 
-* -mateFinder \[0 or 1\] (default is 0): activate mate finder mode, which essentially means no forward pruning
+* -mateFinder \[0 or 1\] (default is 0): activate mate finder mode: no depth limit and the search stops as soon as a mate is found (the search itself is unchanged)
 * -fullXboardOutput \[0 or 1\] (default is 0): activate additional output for the Xboard protocol such as nps or tthit
 * -withWDL \[0 or 1\] (default is 0, protocol option is "WDL_display"): activate Win-Draw-Loss output. Converting score to WDL is done based on a fit performed on all recent Minic games from the main rating lists.
 * -moveOverHead \[ 10 to 1000 \] (default is 50): time in milliseconds to keep as a security buffer

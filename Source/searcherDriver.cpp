@@ -91,6 +91,8 @@ void Searcher::searchDriver(bool postMove) {
    if (Distributed::isMainProcess()) {
       maxDepth = asLeastOne( (Skill::enabled() && !DynamicConfig::nodesBasedLevel) ? std::min(maxDepth, Skill::limitedDepth()) : maxDepth );
       depthLimitedSearch = maxDepth != _data.depth;
+      // mate-finder mode has no depth limit, it stops once a mate is found (see the end of the iterative deepening loop)
+      if (DynamicConfig::mateFinderMode()) maxDepth = MAX_DEPTH;
    }
    else {
       // other process performs infinite search
@@ -394,6 +396,17 @@ void Searcher::searchDriver(bool postMove) {
          }
       } // multiPV loop end
 
+      // mate-finder stop criterion: a mate (for either side) ends the search like reaching the maximum depth
+      // (no stopFlag, so that analysis and ponder searches still wait for "stop" or "ponderhit")
+      // with "go mate N", a mate for the side to move must be in at most N moves; being mated always stops
+      if (isMainThread() && !stopFlag && DynamicConfig::mateFinderMode() && isMateScore(_data.score)) {
+         const int mateMoves = (MATE - _data.score + 1) / 2;
+         if (isMatedScore(_data.score) || DynamicConfig::goMate == 0 || mateMoves <= DynamicConfig::goMate) {
+            Logging::LogIt(Logging::logInfo) << (isMatedScore(_data.score) ? "Mated" : "Mate in " + std::to_string(mateMoves)) << " found, stopping the search";
+            break;
+         }
+      }
+
       // check for a node count stop
       if (isMainThread() || isStoppableCoSearcher) {
          // restore real value (only on main processus!), was discarded for depth 1 search
@@ -428,6 +441,9 @@ pvsout:
       else {
          // !!! warning: when skill uses multiPV, returned move shall be used and not first move of pv in receiveMoves !!!
          if (Skill::enabled() && !DynamicConfig::nodesBasedLevel) { _data.best = Skill::pick(multiPVMoves); }
+         else if (DynamicConfig::mateFinderMode() && isMatingScore(_data.score)) {
+            // keep the mating line found by the main thread rather than a depth-weighted vote
+         }
          else {
             // Vote-based thread selection:
             // Each thread casts depth-weighted votes for its best move.

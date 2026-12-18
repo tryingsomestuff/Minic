@@ -154,7 +154,7 @@ in [cli.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/cli.cpp
 | `-gameinfo_test`, `-pawnhistory_test` | none | Game-history and pawn-history unit checks. |
 | `bench`, `-bench`, `benchBig` | `[depth=16]` | Fixed-depth search over a position set; total nodes identify search behavior. |
 | `-analyze` | `<fen> [depth=15]` | Fixed-depth search with normal output. |
-| `-mateFinder` | `<fen> [depth=10]` | Same with the mate-finder mode, which disables selective pruning. |
+| `-mateFinder` | `<fen>` | Analysis without depth limit that stops once a mate is found (mate-finder mode only changes the stop criterion, not the search). |
 | `-qsearch` | `<fen>` | `qsearchNoPruning()` score, not the production quiescence search. |
 | `-eval`, `-evalHCE` | `<fen>` | Active evaluator (NNUE when loaded) or handcrafted evaluation, with game phase. |
 | `-evalSpeed` | `[epd file]` | Evaluation throughput, TT disabled. |
@@ -271,8 +271,11 @@ For the advertised protocol option names, ranges and callbacks, consult
 the option registry rather than assuming they match these identifiers exactly.
 Mate-finder mode is active when the persistent `MateFinder` option (or
 `-mateFinder 1` on the command line) is set, or for a single search started
-with `go mate <n>`, which sets the unregistered per-search flag
-`DynamicConfig::goMate`; the next `go` clears that flag but not the option.
+with `go mate <n>`, which stores `n` in the unregistered per-search value
+`DynamicConfig::goMate`; the next `go` clears that value but not the option.
+The mode never changes the search itself: it removes the depth limit and
+ends the search once a mate is found (see
+[mate-finder stop](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#mate-finder-stop)).
 
 ## Tuning builds
 
