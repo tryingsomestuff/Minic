@@ -396,17 +396,30 @@ bool cliManagement(const std::string & firstArg, int argc, char** argv) {
    }
 
    if (firstArg == "-timeTest") {
-      TimeMan::TCType tcType      = TimeMan::TC_suddendeath;
-      TimeType        initialTime = 50000;
-      TimeType        increment   = 0;
-      int             movesInTC   = -1;
-      TimeType        guiLag      = 0;
+      // -timeTest [initial ms] [increment ms] [moves in TC] [GUI lag ms] [mode] [ponder]
+      // mode: auto/xboard (moves in TC > 0: repeating XBoard control, else sudden death),
+      //       uci (moves in TC > 0: UCI movestogo, else sudden death), fixed (initial is the time per move)
+      TimeType    initialTime = 50000;
+      TimeType    increment   = 0;
+      int         movesInTC   = -1;
+      TimeType    guiLag      = 0;
+      std::string mode        = "auto";
+      bool        pondering   = false;
       if (argc > 2) initialTime = atoi(args[2]);
       if (argc > 3) increment   = atoi(args[3]);
       if (argc > 4) movesInTC   = atoi(args[4]);
       if (argc > 5) guiLag      = atoi(args[5]);
-      TimeMan::simulate(tcType, initialTime, increment, movesInTC, guiLag);
-      return true;
+      // trailing "-option value" pairs (like -minOutputLevel 0) are not positional arguments
+      if (argc > 6 && args[6][0] != '-') mode = args[6];
+      if (argc > 7 && args[7][0] != '-' && args[6][0] != '-') pondering = atoi(args[7]) != 0;
+      TimeMan::TCType tcType = movesInTC > 0 ? TimeMan::TC_repeating : TimeMan::TC_suddendeath;
+      if (mode == "uci" && movesInTC > 0) tcType = TimeMan::TC_movestogo;
+      else if (mode == "fixed") tcType = TimeMan::TC_fixed;
+      else if (mode != "auto" && mode != "xboard" && mode != "uci") {
+         Logging::LogIt(Logging::logError) << "Unknown TC simulation mode " << mode << " (auto, xboard, uci or fixed)";
+         return false;
+      }
+      return TimeMan::simulate(tcType, initialTime, increment, movesInTC, guiLag, pondering);
    }
 
    // in all other cases, args[2] is always the fen string

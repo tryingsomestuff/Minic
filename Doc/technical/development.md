@@ -162,7 +162,7 @@ in [cli.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/cli.cpp
 | `-testmove` | `<fen>` | Apply the hard-coded move from square 8 to 16 (a2a3) and print the result. |
 | `-attacked`, `-cov` | `<fen> <square index>` | Attack bitboard on a square, or coverage of the piece standing on it. |
 | `-kpk`, `-probe` | `<fen>` | KPK bitbase or Syzygy probe. |
-| `-timeTest` | `[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0]` | Simulate time allocation over a game. |
+| `-timeTest` | `[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0] [mode=auto\|xboard\|uci\|fixed] [ponder=0]` | Simulate time allocation over a game for every control type; exits with status 1 if the clock runs out (see [simulating a time control](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#simulating-a-time-control--timetest)). |
 | `-selfplay` | `[depth=15] [games=1]` | Self-play games; with `-genFen 1` they also write training positions. |
 | `-spsa` | none | Print numeric options in SPSA input format. |
 | `-uci`, `-xboard` | none | Protocol loops; no argument at all also means UCI. |

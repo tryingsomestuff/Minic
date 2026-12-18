@@ -25,8 +25,15 @@ void init();
 
 [[nodiscard]] TimeType getNextMSecPerMove(const Position& p);
 
-enum TCType { TC_suddendeath, TC_repeating, TC_fixed };
+enum TCType { TC_suddendeath, TC_repeating, TC_movestogo, TC_fixed };
 
-void simulate(const TCType tcType, const TimeType initialTime, const TimeType increment = -1, const int movesInTC = -1, const TimeType guiLag = 0);
+// Replays the allocation of getNextMSecPerMove() over a random game where the engine plays White.
+// TC_suddendeath : one clock of initialTime (+ increment)
+// TC_repeating   : XBoard "level movesInTC ..." control, initialTime added every movesInTC moves (+ increment)
+// TC_movestogo   : the same control expressed as UCI "wtime/movestogo"
+// TC_fixed       : fixed time per move (UCI "movetime", XBoard "st"), initialTime per move
+// Returns false if the engine clock runs out.
+[[nodiscard]] bool simulate(const TCType tcType, const TimeType initialTime, const TimeType increment = -1, const int movesInTC = -1,
+                            const TimeType guiLag = 0, const bool pondering = false);
 
 } // namespace TimeMan

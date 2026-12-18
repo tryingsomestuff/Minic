@@ -62,13 +62,8 @@ TimeType getNextMSecPerMove(const Position& p) {
       assert(nbMoveInTC > 0);
       Logging::LogIt(Logging::logInfo) << "Xboard style TC";
       if (!isDynamic){
-         assert(msecInTC > 0);
-         // we have all static information here : nbMoveInTC in a nbMoveInTC TC with msecIncLoc of increment at each move.
-         // so we simply split time in equal parts
-         // we use the minimal margin
-         // WARNING note that this might be a bit stupid when used with a book
-         const TimeType totalIncr = nbMoveInTC * msecIncLoc;
-         ms = static_cast<TimeType>(static_cast<float>(msecInTC + totalIncr - msecMargin) / static_cast<float>(nbMoveInTC));
+         // "level" always gives the remaining clock (the whole control), and "time" updates it
+         Logging::LogIt(Logging::logFatal) << "bad timing configuration ... (missing dynamic time info for XBoard style TC)";
       }
       else {
          assert(msecUntilNextTC > 0);
@@ -166,32 +161,36 @@ TimeType getNextMSecPerMove(const Position& p) {
    return targetTime;
 }
 
-void simulate(const TCType tcType, const TimeType initialTime, const TimeType increment, const int movesInTC, const TimeType guiLag){
+bool simulate(const TCType tcType, const TimeType initialTime, const TimeType increment, const int movesInTC, const TimeType guiLag, const bool pondering){
 
-   Logging::LogIt(Logging::logInfo) << "Start of TC simulation";
+   static const array1d<std::string, 4> modeNames = {"sudden death", "repeating control (XBoard level)", "moves to go (UCI)", "fixed time per move"};
+   const bool withControls = tcType == TC_repeating || tcType == TC_movestogo;
+   if (initialTime <= 0 || (withControls && movesInTC <= 0)) {
+      Logging::LogIt(Logging::logError) << "Bad TC simulation parameters (initial time must be > 0, moves in TC must be > 0 for repeating controls)";
+      return false;
+   }
 
-   // init TC parameter
-   isDynamic       = tcType == TC_suddendeath;
+   // set TimeMan as the protocol would
+   maxNodes        = 0;
+   overHead        = 0;
+   msecPerMove     = tcType == TC_fixed ? initialTime : static_cast<TimeType>(-1);
+   isDynamic       = tcType != TC_fixed;
    nbMoveInTC      = tcType == TC_repeating ? movesInTC : -1;
-   msecPerMove     = -1;
-   msecInTC        = tcType == TC_repeating ? initialTime : static_cast<TimeType>(-1);
-   msecInc         = increment;
-   msecUntilNextTC = tcType == TC_suddendeath ? initialTime : static_cast<TimeType>(-1);
+   msecInTC        = withControls ? initialTime : static_cast<TimeType>(-1);
+   msecInc         = tcType == TC_fixed ? static_cast<TimeType>(-1) : increment;
+   msecUntilNextTC = tcType == TC_fixed ? static_cast<TimeType>(-1) : initialTime;
    moveToGo        = -1;
 
-   // and check configuration
-   switch(tcType){
-      case TC_suddendeath:
-         assert(msecUntilNextTC >= 0);
-         break;
-      case TC_repeating:
-         assert(msecInTC > 0);
-         assert(nbMoveInTC > 0);
-         break;
-      case TC_fixed:
-         assert(false); // not used here
-         break;
-   }
+   // the pondering correction reads the main worker flag left by the previous search
+   ThreadData& mainData       = ThreadPool::instance().main().getData();
+   const bool  savedPondering = mainData.isPondering;
+   mainData.isPondering       = pondering;
+
+   Logging::LogIt(Logging::logGUI) << "TC simulation: " << modeNames[tcType] << ", time " << initialTime << " ms"
+                                   << (withControls ? ", " + std::to_string(movesInTC) + " moves per control" : "")
+                                   << ", increment " << std::max(increment, static_cast<TimeType>(0)) << " ms, GUI lag " << guiLag << " ms"
+                                   << ", move overhead " << DynamicConfig::moveOverHead << " ms" << (pondering ? ", pondering correction" : "");
+   Logging::LogIt(Logging::logGUI) << "move  to-go  remaining  target     max";
 
    RootPosition p{std::string(startPosition)};
    Position p2 = p;
@@ -201,33 +200,54 @@ void simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    p2.resetNNUEEvaluator(p2.evaluator());
 #endif
 
-   TimeType remaining = msecUntilNextTC;
-   TimeType currentMoveMs = 0;
+   TimeType remaining    = initialTime; // engine clock (not used with a fixed time per move)
+   TimeType minRemaining = remaining;
+   TimeType totalSpent   = 0;
+   int      ownMoves     = 0;
+   int      unsafeMax    = 0;
+   bool     flagged      = false;
 
-   while( remaining > 0 && p2.moves < 300){
-      currentMoveMs = getNextMSecPerMove(p2);
-      Logging::LogIt(Logging::logInfo) << "currentMoveMs " << currentMoveMs;
-      remaining -= currentMoveMs;
-      remaining += msecInc;
-      remaining -= guiLag;
-      Logging::LogIt(Logging::logInfo) << "remaining " << remaining;
-      switch(tcType){
-         case TC_suddendeath:
-            msecUntilNextTC = remaining;
-         break;
-         case TC_repeating:
-         break;
-         case TC_fixed:
-         break;
+   while (p2.moves < 300) {
+      // the engine plays White, Black moves cost nothing to the engine clock
+      if (p2.c == Co_White) {
+         const int toGo = withControls ? movesInTC - ownMoves % movesInTC : -1;
+         if (tcType != TC_fixed) msecUntilNextTC = remaining;
+         if (tcType == TC_movestogo) moveToGo = toGo;
+         const TimeType target = getNextMSecPerMove(p2);
+         // using the hard limit must not flag either
+         if (tcType != TC_fixed && maxTime + guiLag > remaining) ++unsafeMax;
+         std::ostringstream row;
+         row << std::setw(4) << ownMoves + 1 << "  " << std::setw(5) << (toGo > 0 ? std::to_string(toGo) : "-") << "  "
+             << std::setw(9) << (tcType == TC_fixed ? std::string("-") : std::to_string(remaining)) << "  " << std::setw(6) << target << "  "
+             << std::setw(6) << maxTime;
+         Logging::LogIt(Logging::logGUI) << row.str();
+         remaining  -= target + guiLag;
+         totalSpent += target;
+         ++ownMoves;
+         if (tcType != TC_fixed) {
+            if (remaining < 0) {
+               flagged = true;
+               break;
+            }
+            minRemaining = std::min(minRemaining, remaining);
+            if (increment > 0) remaining += increment;
+            if (withControls && ownMoves % movesInTC == 0) remaining += initialTime; // next control
+         }
       }
       const bool isInCheck = isPosInCheck(p2);
       ThreadData _data;
-      _data.score = randomMover(p2, _data.pv, isInCheck);
-      if ( _data.pv.empty() ) break;
-      if (const MoveInfo moveInfo(p2,_data.pv[0]); ! applyMove(p2, moveInfo)) break;
-      std::cout << GetFEN(p2) << std::endl;
+      DISCARD randomMover(p2, _data.pv, isInCheck);
+      if (_data.pv.empty()) break;
+      if (const MoveInfo moveInfo(p2, _data.pv[0]); !applyMove(p2, moveInfo)) break;
    }
-   Logging::LogIt(Logging::logInfo) << "End of TC simulation : " << (remaining > 0 ? "success" : "failed");
+
+   mainData.isPondering = savedPondering;
+
+   Logging::LogIt(Logging::logGUI) << "End of TC simulation: " << (flagged ? "FAILED, clock ran out" : "success") << " after " << ownMoves
+                                   << " engine moves, " << totalSpent << " ms spent"
+                                   << (tcType == TC_fixed ? std::string("") : ", lowest remaining " + std::to_string(minRemaining) + " ms")
+                                   << (unsafeMax ? ", hard limit (max) would flag on " + std::to_string(unsafeMax) + " moves" : "");
+   return !flagged;
 }
 
 } // namespace TimeMan

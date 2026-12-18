@@ -79,8 +79,10 @@ session or validate the exported values.
 
 **Engine arguments:** `-timeTest 1000 0 20 0`
 
-Exercises the time-management simulation with an initial time of 1,000 ms, no
-increment, 20 moves per time control, and no GUI lag.
+Runs the time-management simulation of a repeating control (XBoard style): an
+initial time of 1,000 ms for 20 moves per control, no increment and no GUI
+lag. The simulation exits with a non-zero status, failing the test, if the
+engine clock runs out.
 
 ### `qsearch_test`
 

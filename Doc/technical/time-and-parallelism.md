@@ -102,7 +102,7 @@ Readers rely on that meaning:
 
 | Reader | Use of `isDynamic` |
 |---|---|
-| `getNextMSecPerMove()`, repeating control | Divide the remaining clock (dynamic) rather than the nominal control (static; only reached by `-timeTest` simulations of repeating controls). |
+| `getNextMSecPerMove()`, repeating control | Required: the formula divides the remaining clock until the next control. Without it the engine reports a fatal "bad timing configuration" error (no protocol path leaves it unset since XBoard `level` gives the whole control as remaining clock). |
 | `getNextMSecPerMove()`, UCI moves-to-go and sudden death | Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error and exits with status 1, for instance for `go movestogo 40` or `go btime ...` while White is to move. |
 | `getCurrentMoveMs()` | Apply the move-difficulty and position-evolution time adjustments, which are capped by a fraction of the remaining clock. |
 | `searchDriver()` | Forced-move detection (`isFiniteTimeSearch`), the iteration-emergency trigger and the "not enough time for the next depth" stop. A fixed `movetime` or depth search is neither extended nor cut short by them. |
@@ -123,7 +123,7 @@ rejected with a warning and leave the previous value in place.
 |---|---|
 | Fixed nodes (`maxNodes > 0`) | `targetTime = maxTime = INFINITETIME` (30 days); node counting drives stopping. |
 | Fixed move time (`msecPerMove > 0`) | `targetTime = maxTime = msecPerMove`, returned immediately (no overhead subtraction). This branch also covers `depth`, `mate`, `infinite` and `sd`, which use `INFINITETIME`. |
-| Repeating control (`nbMoveInTC > 0`, XBoard `level` with moves) | Dynamic (normal case, `isDynamic` set by `level`/`time`): `(remaining + k*inc - margin) / k` with `k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)` moves until the next control. Static (`-timeTest` simulation only): `(msecInTC + nbMoveInTC*inc - moveOverHead) / nbMoveInTC`. |
+| Repeating control (`nbMoveInTC > 0`, XBoard `level` with moves) | `(remaining + k*inc - margin) / k` with `k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)` moves until the next control. Requires `isDynamic`. |
 | UCI moves-to-go (`moveToGo > 0`) | `(remaining + moveToGo*inc - margin) / moveToGo`, times the pondering correction. Requires `isDynamic`. |
 | Sudden death (otherwise) | Divide by an estimated move horizon and add an increment bonus, times the pondering correction (below). Requires `isDynamic`. |
 
@@ -679,12 +679,63 @@ Historical moobing doubles it to 8324; an iteration emergency triples it, but
 the remaining-clock/5 cap yields 12000. A forced move gives `4162 >> 4 = 260`
 ms. These categories are selected, not multiplied.
 
+## Simulating a time control (`-timeTest`)
+
+`-timeTest` replays the allocation of `getNextMSecPerMove()` over a random
+game (`TimeMan::simulate()`), without searching. The engine plays White and
+spends exactly its target time on each move; Black's random moves cost nothing
+to the engine clock. The clock receives the increment after each engine move
+and, for repeating controls, the whole control again every `movesInTC` engine
+moves.
+
+```text
+-timeTest [initial ms=50000] [increment ms=0] [moves in TC=-1] [GUI lag ms=0] [mode=auto] [ponder=0]
+```
+
+| Mode | Simulated control | Allocation branch |
+|---|---|---|
+| `auto` or `xboard`, moves in TC <= 0 | Sudden death, UCI `wtime`/`winc` or XBoard `level 0 ...` | Sudden death |
+| `auto` or `xboard`, moves in TC > 0 | XBoard `level N ...` (remaining clock updated as by `time`) | Repeating control |
+| `uci`, moves in TC > 0 | The same control as UCI `wtime`/`movestogo` | Moves to go |
+| `fixed` | `initial` ms per move, UCI `movetime` or XBoard `st` | Fixed move time |
+
+`ponder=1` sets the main worker's `isPondering` flag, so the 1.5 pondering
+correction is applied; ponder hits are not simulated, so no time is gained
+back. The GUI lag is subtracted from the clock after each move;
+`MinMoveOverHead` (`-moveOverHead <ms>`) sets the minimum margin as in play.
+
+Each engine move prints the moves until the next control, the remaining clock,
+the target time and the hard limit `maxTime`. The summary reports the engine
+moves played (up to move 300), the total time spent, the lowest remaining
+clock, and how many moves would flag if the hard limit were fully used
+(including GUI lag). The command exits with status 1 when the clock runs out,
+so a scripted or pytest run (`time_test`) detects it.
+
+Examples:
+
+```sh
+minic -timeTest 60000 500           # 1 min + 0.5 s sudden death
+minic -timeTest 300000 0 40         # XBoard: 40 moves in 5 min, repeating
+minic -timeTest 300000 0 40 0 uci   # same control, UCI movestogo
+minic -timeTest 1000 0 -1 0 fixed   # 1 s per move
+minic -timeTest 60000 500 -1 100                     # 100 ms GUI lag, default 50 ms margin: flags
+minic -timeTest 60000 500 -1 100 -moveOverHead 150   # margin above the lag: holds
+```
+
+Two properties are visible this way. Without increment, a very long
+sudden-death game eventually flags: once the clock is below the risky horizon
+times the 20 ms floor, every move costs at least 20 ms. And a GUI lag larger
+than `MinMoveOverHead` is not covered by the margin: the clock drains faster
+than planned and the hard limit itself can exceed the remaining time. The
+margin only protects each move; it cannot make a very short control survive a
+large lag (`-timeTest 5000 0 -1 300` flags whatever the margin).
+
 ## Measuring a timing change
 
 Use both fixed-node/fixed-depth searches and real time controls. The former
 isolate tree changes; the latter expose overhead, emergencies, instability and
 SMP timing. Compare actual move times, overruns, completed depths and
-historical-score availability, not just nodes per second. `TimeMan::simulate()`
-can replay an allocation sequence with random moves to check that a control
-never runs out of clock. A timing repair can be Elo-neutral while correcting
+historical-score availability, not just nodes per second. `-timeTest`
+(`TimeMan::simulate()`, above) replays an allocation sequence with random moves
+to check that a control never runs out of clock. A timing repair can be Elo-neutral while correcting
 the signal it uses; only controlled matches establish its strength effect.
