@@ -397,7 +397,7 @@ Details: [time and parallelism](https://github.com/tryingsomestuff/Minic/blob/ma
 | Effective branching factor / EBF | Node-count-derived search growth estimate used to forecast another iteration. |
 | Forecast / soft limit | Stop iterating when `elapsed * 1.2 * EBF` exceeds the adjusted allowance (dynamic clocks only); a prediction, not a measured future duration. |
 | Panic move | Instant move without search (TT move or best ordered move) when the clock is below twice the measured short-search cost plus lag. |
-| Measured lag | Clock time charged outside the search, deduced from consecutive engine clocks; it raises the minimum margin above `MinMoveOverHead`. |
+| Measured lag | Clock time charged outside the search, deduced from consecutive engine clocks; it raises the minimum margin above `MinMoveOverHead` and, without increment, is reserved for the next 28 moves (lag reserve). |
 | Hard limit | `timeCheck()` raises the stop flag once elapsed time exceeds the adjusted allowance, aborting the unfinished iteration. |
 | Pondering correction | Factor 1.5 applied to repeating, moves-to-go and sudden-death allocations when the main worker's `isPondering` flag is still set from the previous search, otherwise 1. |
 | Pondering | Search while the opponent is thinking, with distinct protocol/time-state behavior. |

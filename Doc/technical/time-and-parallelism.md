@@ -63,6 +63,7 @@ an almost empty clock:
 | Safety margin | `getNextMSecPerMove()` | Every allocation keeps `margin = max(min(1% of the clock, 3000 ms), MinMoveOverHead, 1.5 * measured lag)` off the clock. |
 | Measured lag | `getNextMSecPerMove()`, from consecutive clocks | Time charged outside the search (GUI, communication, protocol processing, thread wake-up), see [protocol inputs](#protocol-inputs). |
 | Processing overhead | `uci.cpp` (`position`), `xboard.cpp` (opponent move) | Subtracted from the target time (`TimeMan::overHead`). |
+| Lag reserve | Sudden death without useful increment | The measured lag of the next 28 moves is reserved before sharing the clock, see [sudden death](#sudden-death). |
 | Hard limit | `maxTime = min(clock - margin, 7 * target)` | Caps every in-search time extension (emergency, booming, variability). |
 | Search floor | `msecMinimalSearch` = 2 ms | With little clock the engine still searches a few milliseconds; it never plays a random move for lack of time. |
 | First iteration | `timeCheck()` | The time stop waits for a completed iteration, so there is always a move to play. |
@@ -188,13 +189,23 @@ margin, $I$ the increment and $c$ the larger correction:
 $$
 w = \min\Big(1, \frac{\max(0, I - 20)}{20}\Big),\qquad
 n = 28\,(1-w) + (16 - c)\,w,\qquad
-f = \frac{T-M}{n},
+R = (1-w)\,\min\big(28\,L,\; T/2\big),\qquad
+f = \frac{\max(0,\,T-M-R)}{n},
 $$
 
 $$
 b = w \cdot \min(0.9\,I,\;T-M-f),\qquad
 ms = \operatorname{trunc}\big((f+b)\cdot c_{\mathrm{ponder}}\big).
 $$
+
+$R$ is the *lag reserve*, with $L$ the measured lag (see protocol inputs).
+Without a useful increment nothing refills the clock, and each move really
+costs its allocation plus the lag; reserving the lag of the next 28 moves
+before sharing the clock makes each move cost about $(T-M)/28$ lag included,
+so the clock keeps decaying as planned instead of draining faster. The reserve
+is capped at half of the clock so that a very short control with a large lag
+still thinks, and it vanishes with a useful increment ($w = 1$), which already
+covers the lag. Without measured lag ($L = 0$) nothing changes.
 
 The cap $T-M-f$ prevents the increment bonus from spending clock that the base
 fraction already consumed; it matters when the horizon shrinks to 1 late in a
@@ -853,9 +864,13 @@ scenarios and only check that the clock never runs out.
   controls no longer flag (77 to 87% of the random games flagged before).
   Before `msecMinimalSearch`, any allocation under 20 ms played a random move,
   from about 610 ms left until the end of the game.
-- **The lag is not part of the no-increment allocation.** Each move costs its
-  allocation plus the lag, but the horizon assumes it costs the allocation
-  only: with a 50 ms lag, 3+0 flags around move 33 and 15+0 around move 70.
+- **The lag reserve delays the flag without increment.** Each move costs its
+  allocation plus the lag; once the lag is reserved, the median flag in the
+  random games moves from engine move 33 to 42 at 3+0 with a 50 ms lag, from
+  70 to 88 at 15+0, and from 107 to 126 at 60+0; 60+0 with a 20 ms lag no
+  longer flags within 150 moves. A long enough game without increment still
+  flags: the lag of every move has to be paid from a clock that is never
+  refilled.
 - **The margin must cover the GUI lag**, which is why the lag is measured
   (see protocol inputs). With a 100 ms lag and the default 50 ms
   `MinMoveOverHead`, 60+0.6, 180+2 and 600+5 flagged in 90 to 100% of the

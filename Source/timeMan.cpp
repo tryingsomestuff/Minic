@@ -185,7 +185,10 @@ TimeType getNextMSecPerMove(const Position& p) {
       }
 
       msecMargin = getMargin(msecUntilNextTC);
-      const float frac = (static_cast<float>(msecUntilNextTC - msecMargin) / nmoves);
+      // without (useful) increment nothing refills the clock: each move costs its allocation plus the measured lag, so the
+      // lag of the moves still to play is reserved first (at most half of the clock, so that very short controls can still think)
+      const float lagReserve = (1.f - w) * std::min(28.f * static_cast<float>(lagEstimate), 0.5f * static_cast<float>(msecUntilNextTC));
+      const float frac = std::max(0.f, static_cast<float>(msecUntilNextTC - msecMargin) - lagReserve) / nmoves;
       const float incrBonus = w * std::min(0.9f * msecIncLoc, msecUntilNextTC - msecMargin - frac);
       const float ponderingCorrection = (ThreadPool::instance().main().getData().isPondering ? 3 : 2) / 2.f;
       ms = static_cast<TimeType>( (frac + incrBonus) * ponderingCorrection);
@@ -198,6 +201,7 @@ TimeType getNextMSecPerMove(const Position& p) {
       Logging::LogIt(Logging::logInfo) << "nmoves            " << nmoves;
       Logging::LogIt(Logging::logInfo) << "p.moves           " << static_cast<int>(p.moves);
       Logging::LogIt(Logging::logInfo) << "p.halfmoves       " << static_cast<int>(p.halfmoves);
+      Logging::LogIt(Logging::logInfo) << "lagReserve        " << lagReserve;
       Logging::LogIt(Logging::logInfo) << "frac              " << frac;
       Logging::LogIt(Logging::logInfo) << "incrBonus         " << incrBonus;
       Logging::LogIt(Logging::logInfo) << "ms                " << ms;
