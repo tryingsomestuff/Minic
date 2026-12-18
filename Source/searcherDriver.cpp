@@ -200,7 +200,8 @@ void Searcher::searchDriver(bool postMove) {
    }
 
    // random mover can be forced for the few first moves of a game or by setting level to 0
-   if (DynamicConfig::level == 0 || p.halfmoves < DynamicConfig::randomPly || currentMoveMs <= TimeMan::msecMinimal) {
+   // (never for lack of time: a very short search is still played, see TimeMan::msecMinimalSearch)
+   if (DynamicConfig::level == 0 || p.halfmoves < DynamicConfig::randomPly) {
       if (p.halfmoves < DynamicConfig::randomPly) Logging::LogIt(Logging::logInfo) << "Randomized ply";
       _data.score = randomMover(p, _data.pv, isInCheck);
       goto pvsout;

@@ -51,7 +51,7 @@ at two places:
 | Hard (abort) | `timeCheck()` at PVS entry, sampled every 1024 calls | `elapsed > allowed` raises the stop flag, discarding the unfinished iteration. |
 
 `maxTime` is a cap on the adjusted allocation, not a separate deadline, and a
-final 20 ms floor can exceed it (see below).
+final 2 ms floor (`msecMinimalSearch`) can exceed it (see below).
 
 ## Protocol inputs
 
@@ -208,13 +208,17 @@ back with it, and the next allocation is also multiplied by 1.5.
 After the control-specific computation:
 
 ```cpp
-targetTime = std::max(ms - overHead, msecMinimal);
+targetTime = std::max(ms - overHead, msecMinimalSearch);
 // maxTime will be our limit even in case of trouble
 maxTime = std::min(msecUntilNextTC - msecMargin, targetTime * 7);
 ```
 
-The 20 ms floor can exceed an otherwise tiny remaining budget; it is
-best-effort behavior, not a proof against flagging.
+`msecMinimalSearch` (2 ms) is the smallest budget given to a search. Even with
+very little clock left the engine still searches: depth 1 always completes,
+and a few milliseconds typically reach depth 6 to 9. The floor can exceed an
+otherwise tiny remaining budget; it is best-effort behavior, not a proof
+against flagging. `msecMinimal` (20 ms) keeps its other meaning, the time lost
+per move, for the risky increment and the time-trouble message.
 
 ## Search start shortcuts
 
@@ -224,9 +228,9 @@ Before iterative deepening, `searchDriver()` can bypass the search:
   has castling rights, play the first king step of a fixed list (e2, d1, f1, d2,
   f2 for White) found in the pseudo-legal move list. Legality is not checked,
   so this joke option can in principle step into check.
-- `Level == 0`, `p.halfmoves < RandomPly` (default 0) or
-  `currentMoveMs <= msecMinimal` (20 ms): play `randomMover()`'s random legal
-  move. The last condition is how extreme time trouble is handled.
+- `Level == 0` or `p.halfmoves < RandomPly` (default 0): play
+  `randomMover()`'s random legal move. Lack of time never selects it: with
+  less than 20 ms the engine still plays a short real search.
 
 ## Adjusting time during search
 
@@ -248,7 +252,7 @@ together. Then, for every control:
 
 ```cpp
 ret = std::min(TimeMan::maxTime, static_cast<TimeType>(static_cast<float>(ret) * MoveDifficultyUtil::variabilityFactor())); // inside [0.5 .. 2]
-return std::max(ret, static_cast<TimeType>(20)); // if not much time left, let's try something ...;
+return std::max(ret, TimeMan::msecMinimalSearch); // if not much time left, let's try something ...;
 ```
 
 Consequences: booming's factor 1 can still *reduce* the allocation through the
@@ -443,7 +447,7 @@ if (TimeMan::maxNodes > 0 && nodeCount > TimeMan::maxNodes) {
    stopFlag = true;
    ...
 }
-if (getTimeDiff(startTime) > getCurrentMoveMs()) {
+if (getData().depth > 0 && getTimeDiff(startTime) > getCurrentMoveMs()) {
    stopFlag = true;
    ...
 }
@@ -458,7 +462,11 @@ when `ThreadPool::stop()` sets their flag.
 Qsearch checks `stopFlag` but does not sample elapsed time, so a large qsearch
 excursion delays detection. The driver also checks the node limit after each
 depth. `TimeMan::maxNodes` is zeroed during depth 1 and restored afterwards on
-the main process, so at least one iteration always completes.
+the main process, and the time stop is only taken once an iteration has
+completed (`getData().depth > 0`), so at least one iteration always completes
+and there is always a move to play, even with an empty clock. Depth 1 with
+quiescence takes a few milliseconds at most; a `stop` command from the GUI is
+still obeyed at once.
 
 `Clock` is `std::chrono::system_clock`, not `steady_clock`, so a wall-clock
 adjustment during a search can distort the measured elapsed time.
@@ -723,7 +731,7 @@ control again every `movesInTC` engine moves.
 
 The spend policy says how much of the allocation the simulated search really
 uses, mimicking `Searcher::getCurrentMoveMs()`: every value is capped by the
-hard limit `maxTime` and floored at 20 ms.
+hard limit `maxTime` and floored at `msecMinimalSearch` (2 ms).
 
 | Spend | Time used on each move |
 |---|---|
@@ -770,7 +778,7 @@ seconds), `40/900` or `40/900+1` (repeating) and `fixed:1000` (ms per move).
 | `consistency` | XBoard `level` and UCI `movestogo` allocations are identical, fixed time is exact, and the 20 ms risky-increment switch. |
 
 The statistics are: flagged games, moves where the hard limit would flag,
-lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
+moves searched with less than 20 ms and the first of them, lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
 time), clock left when a repeating control ends, and the largest ratio
 between two consecutive targets. The pytest `time_*` cases run a few of these
 scenarios and only check that the clock never runs out.
@@ -784,9 +792,16 @@ scenarios and only check that the clock never runs out.
 - **Repeating controls** end each control with about the dynamic margin left
   (for example 233 ms for 40/900), as intended.
 - **Without increment**, sudden death keeps about 25% of the clock at move 40
-  and 12% at move 60, but a game longer than about 150 moves eventually flags:
-  the allocation decays geometrically with the 28-move risky horizon, then the
-  20 ms floor drains the rest. Games of a realistic length never flag.
+  and 12% at move 60. The allocation decays geometrically with the 28-move
+  risky horizon: it falls under 20 ms (the `moves <20ms` statistic) around
+  engine move 48 at 3+0, 93 at 15+0 and 131 at 60+0, where the engine keeps
+  searching with a few milliseconds. Only much longer games eventually flag.
+  Before `msecMinimalSearch`, any allocation under 20 ms played a random move,
+  from about 610 ms left until the end of the game, since random moves did not
+  use the clock any more.
+- **The lag is not part of the no-increment allocation.** Each move costs its
+  allocation plus the lag, but the horizon assumes it costs the allocation
+  only: with a 50 ms lag, 3+0 flags around move 33 and 15+0 around move 70.
 - **The margin must cover the GUI lag**, which is why the lag is measured
   (see protocol inputs). With a 100 ms lag and the default 50 ms
   `MinMoveOverHead`, 60+0.6, 180+2 and 600+5 flagged in 90 to 100% of the

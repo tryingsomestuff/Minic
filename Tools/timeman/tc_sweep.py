@@ -189,8 +189,20 @@ def max_jump(sc):
     return worst
 
 
+def short_moves(sc):
+    """Moves searched with less than 20 ms (time trouble), and the median engine move where it starts."""
+    counts, firsts = [], []
+    for g in sc.games:
+        short = np.nonzero(g.rows[:, TARGET] < 20)[0]
+        counts.append(len(short))
+        if len(short):
+            firsts.append(int(g.rows[short[0], MOVE]))
+    return statistics.mean(counts), (statistics.median(firsts) if firsts else None)
+
+
 def summary(sc):
     leftovers = control_leftovers(sc)
+    nshort, first_short = short_moves(sc)
     return {
         'scenario': sc.label(),
         'games': len(sc.games),
@@ -203,6 +215,8 @@ def summary(sc):
         'left@40 %': left_at(sc, 40),
         'left@60 %': left_at(sc, 60),
         'control leftover ms': statistics.median(leftovers) if leftovers else None,
+        'moves <20ms': nshort,
+        'first <20ms': first_short,
         'max jump x': max_jump(sc),
     }
 

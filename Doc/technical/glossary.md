@@ -384,7 +384,7 @@ Details: [time and parallelism](https://github.com/tryingsomestuff/Minic/blob/ma
 | Processing overhead | Measured/control-path time subtracted from initial dynamic allocation; not identical to the configured margin minimum. |
 | Target time | Base allocation computed before subsequent difficulty/variability adjustments. |
 | Maximum time | Additional allocation cap; final floor and sampled checks mean it is not a formal hard real-time guarantee. |
-| Minimum time floor | Best-effort lower allowance, normally 20 ms, which can exceed tiny remaining/max budgets. |
+| Minimum time floor | Best-effort lower allowance of a search, `msecMinimalSearch` = 2 ms, which can exceed tiny remaining/max budgets; the engine never plays a random move for lack of time. |
 | Allocation horizon | Estimated number of future moves to divide available clock across; not searched ply depth. |
 | Risky situation | An increment of at most 20 ms (or none) is ignored and the sudden-death horizon is 28 moves; between 20 and 40 ms the allocation blends progressively into the normal branch. |
 | Forced move | Difficulty category reducing allowance, not proof that the game is forced to its conclusion. |

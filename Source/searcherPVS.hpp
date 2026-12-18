@@ -415,7 +415,8 @@ FORCE_FINLINE void Searcher::timeCheck(){
          stopFlag = true;
          Logging::LogIt(Logging::logInfo) << "stopFlag triggered (nodes limits) in thread " << id();
       }
-      if (getTimeDiff(startTime) > getCurrentMoveMs()) {
+      // at least one iteration must complete, otherwise there is no move to play (depth 1 is very fast)
+      if (getData().depth > 0 && getTimeDiff(startTime) > getCurrentMoveMs()) {
          stopFlag = true;
          Logging::LogIt(Logging::logInfo) << "stopFlag triggered in thread " << id();
       }

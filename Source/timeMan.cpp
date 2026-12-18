@@ -197,8 +197,8 @@ TimeType getNextMSecPerMove(const Position& p) {
    }
 
    // take overhead into account
-   // and if not much time left, let's try to return msecMinimal and hope for a friendly GUI...
-   targetTime = std::max(ms - overHead, msecMinimal);
+   // and if not much time left, keep searching with a very small budget (depth 1 always completes)
+   targetTime = std::max(ms - overHead, msecMinimalSearch);
    // maxTime will be our limit even in case of trouble
    maxTime = std::min(msecUntilNextTC - msecMargin, targetTime * 7);
    return targetTime;
@@ -255,6 +255,8 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    TimeType totalSpent   = 0;
    int      ownMoves     = 0;
    int      unsafeMax    = 0;
+   int      shortMoves   = 0;  // moves searched with less than msecMinimal (time trouble)
+   int      firstShort   = -1;
    bool     flagged      = false;
 
    while (p2.moves < 300 && ownMoves < maxEngineMoves) {
@@ -264,6 +266,10 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
          if (tcType != TC_fixed) msecUntilNextTC = remaining;
          if (tcType == TC_movestogo) moveToGo = toGo;
          const TimeType target = getNextMSecPerMove(p2);
+         if (target < msecMinimal) {
+            ++shortMoves;
+            if (firstShort < 0) firstShort = ownMoves + 1;
+         }
          // using the hard limit must not flag either
          if (tcType != TC_fixed && maxTime + guiLag > remaining) ++unsafeMax;
          // what the search would really use, as Searcher::getCurrentMoveMs(): adjusted, capped by maxTime, at least 20 ms
@@ -277,7 +283,7 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
                break;
             case SP_vary:   spent = static_cast<TimeType>(static_cast<float>(target) * varyFactor(rng)); break;
          }
-         spent = std::max(std::min(spent, maxTime), msecMinimal);
+         spent = std::max(std::min(spent, maxTime), msecMinimalSearch);
          std::ostringstream row;
          row << std::setw(4) << ownMoves + 1 << "  " << std::setw(5) << (toGo > 0 ? std::to_string(toGo) : "-") << "  "
              << std::setw(9) << (tcType == TC_fixed ? std::string("-") : std::to_string(remaining)) << "  " << std::setw(6) << target << "  "
@@ -310,7 +316,9 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
                                    << " engine moves, " << totalSpent << " ms spent"
                                    << (tcType == TC_fixed ? std::string("") : ", lowest remaining " + std::to_string(minRemaining) + " ms")
                                    << (unsafeMax ? ", hard limit (max) would flag on " + std::to_string(unsafeMax) + " moves" : "")
-                                   << (lagEstimate > 0 ? ", measured lag " + std::to_string(lagEstimate) + " ms" : "");
+                                   << (lagEstimate > 0 ? ", measured lag " + std::to_string(lagEstimate) + " ms" : "")
+                                   << (shortMoves ? ", " + std::to_string(shortMoves) + " moves under " + std::to_string(msecMinimal) + " ms (from move "
+                                                        + std::to_string(firstShort) + ")" : "");
    return !flagged;
 }
 

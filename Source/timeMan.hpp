@@ -23,7 +23,9 @@ extern bool     isDynamic; // true only when msecUntilNextTC holds the engine's 
 extern TimeType lastThinkMs, lagEstimate;
 void resetLag(); // new game
 
-const TimeType msecMinimal = 20; // the minimum time "lost" by move (for instance when parsing input)
+const TimeType msecMinimal       = 20; // the minimum time "lost" by move (for instance when parsing input), used for the risky increment and time trouble
+const TimeType msecMinimalSearch = 2;  // the smallest time given to a search: even with very little clock left, a short real search
+                                       // (depth 1 always completes) is played instead of a random move
 
 void init();
 
