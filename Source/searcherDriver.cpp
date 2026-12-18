@@ -515,6 +515,8 @@ pvsout:
       displayGUI(_data.depth, _data.seldepth, _data.score, p.halfmoves, _data.pv, 1);
 
       if (postMove) {
+         // the engine clock was charged for this search, the next allocation compares it to the clock it receives (lag)
+         if (!subSearch) TimeMan::lastThinkMs = getTimeDiff(startTime);
          // send move and ponder move to GUI
          const bool success = COM::receiveMoves(_data.best, _data.pv.size() > 1 && !(Skill::enabled() && !DynamicConfig::nodesBasedLevel) ? _data.pv[1] : INVALIDMOVE);
          if ( COM::protocol == COM::p_xboard){

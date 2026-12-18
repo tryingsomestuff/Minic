@@ -388,15 +388,18 @@ def cmd_overhead(args, engine):
 
 def cmd_consistency(args, engine):
     ok = True
-    # XBoard "level N" and UCI "movestogo N" only depend on the clock and the move number: allocations must be identical
-    for text in ['40/60', '40/900', '40/900+1', '20/300']:
+    # XBoard "level N" and UCI "movestogo N" only depend on the clock and the move number: allocations must be identical,
+    # with or without the pondering correction
+    for text, ponder in [('40/60', False), ('40/900', False), ('40/900+1', False), ('20/300', False), ('40/900+1', True)]:
         tc = TC.parse(text)
-        xb, uci = Scenario(tc, 'xboard', max_moves=3 * tc.moves), Scenario(tc, 'uci', max_moves=3 * tc.moves)
+        xb = Scenario(tc, 'xboard', ponder=ponder, max_moves=3 * tc.moves)
+        uci = Scenario(tc, 'uci', ponder=ponder, max_moves=3 * tc.moves)
         run_scenarios(engine, [xb, uci], 1, args.jobs)
         a, b = xb.games[0].rows, uci.games[0].rows
         n = min(len(a), len(b))
         diff = int(np.abs(a[:n, TARGET] - b[:n, TARGET]).max()) if n else 0
-        print(f'{text:10s} XBoard vs UCI movestogo: max target difference {diff} ms over {n} moves  {"OK" if diff == 0 else "MISMATCH"}')
+        print(f'{text:10s}{" ponder" if ponder else "       "} XBoard vs UCI movestogo: max target difference {diff} ms over {n} moves  '
+              f'{"OK" if diff == 0 else "MISMATCH"}')
         ok &= diff == 0
     # fixed time per move: target and hard limit are the requested time
     sc = Scenario(TC.parse('fixed:1000'), max_moves=20)

@@ -15,14 +15,53 @@ int      moveToGo = -1, nbMoveInTC = -1;
 uint64_t maxNodes = 0;
 bool     isDynamic = false;
 
+TimeType lastThinkMs = -1, lagEstimate = 0;
+
+namespace {
+TimeType prevRemaining    = -1;    // engine clock given for the previous engine move
+int      prevHalfmoves    = -1;    // position of the previous engine move
+bool     prevEndedControl = false; // the previous engine move was the last one of a repeating control
+
+// The clock received now should be the previous one, minus our thinking time, plus the increment.
+// What is missing is spent outside the search (GUI, communication, process scheduling): the lag.
+void updateLagEstimate(const Position& p, const bool lastMoveOfControl) {
+   if (isDynamic && prevRemaining >= 0 && lastThinkMs >= 0 && !prevEndedControl && p.halfmoves == prevHalfmoves + 2) {
+      const TimeType observed = prevRemaining - lastThinkMs + std::max(msecInc, static_cast<TimeType>(0)) - msecUntilNextTC;
+      // a negative or huge value means the clock was set differently (pondering credit, clock edit, ...)
+      if (observed >= 0 && observed < 10000) {
+         // follow a larger lag at once, forget a smaller one slowly
+         lagEstimate = std::max(observed, lagEstimate * 9 / 10);
+         if (lagEstimate > DynamicConfig::moveOverHead)
+            Logging::LogIt(Logging::logInfo) << "Measured lag " << lagEstimate << " ms is above MinMoveOverHead " << DynamicConfig::moveOverHead << " ms";
+      }
+   }
+   prevRemaining    = isDynamic ? msecUntilNextTC : -1;
+   prevHalfmoves    = p.halfmoves;
+   prevEndedControl = lastMoveOfControl;
+   lastThinkMs      = -1;
+}
+} // namespace
+
 void init() {
    Logging::LogIt(Logging::logInfo) << "Init timeman";
-   ///@todo shall be reset some stuff here ?
+   resetLag();
+}
+
+void resetLag() {
+   lastThinkMs      = -1;
+   lagEstimate      = 0;
+   prevRemaining    = -1;
+   prevHalfmoves    = -1;
+   prevEndedControl = false;
 }
 
 TimeType getNextMSecPerMove(const Position& p) {
 
-   const TimeType msecMarginMin  = DynamicConfig::moveOverHead; // minimum margin
+   const bool lastMoveOfControl = (nbMoveInTC > 0 && nbMoveInTC - ((p.moves - 1) % nbMoveInTC) == 1) || moveToGo == 1;
+   updateLagEstimate(p, lastMoveOfControl);
+
+   // the minimum margin covers the measured lag, with some room for jitter
+   const TimeType msecMarginMin  = std::max(static_cast<TimeType>(DynamicConfig::moveOverHead), lagEstimate * 3 / 2);
    const TimeType msecMarginMax  = 3000; // maximum margin
    const float    msecMarginCoef = 0.01f; // part of the remaining time use as margin
    auto getMargin = [&](TimeType remainingTime){
@@ -70,13 +109,15 @@ TimeType getNextMSecPerMove(const Position& p) {
          // we have some dynamic information here :
          // - the next TC will be in : (nbMoveInTC - ((p.moves - 1) % nbMoveInTC)) moves
          // - current remaining time is msecUntilNextTC
-         // remainings increment sum is computed
+         // remainings increment sum is computed (the increment of a move is only received after it,
+         // so k moves before the next control bring k-1 increments)
          // a margin will be used
-         // WARNING using this late moves in current TC can be a little longer depending on the margin used
+         // a correction factor is applied for pondering, as in the UCI moves to go and sudden death cases
          const int moveUntilNextTC = nbMoveInTC - ((p.moves - 1) % nbMoveInTC); // this modulus is a bit slow probably
-         const TimeType remainingIncr = moveUntilNextTC * msecIncLoc;
+         const TimeType remainingIncr = (moveUntilNextTC - 1) * msecIncLoc;
+         const float ponderingCorrection = (ThreadPool::instance().main().getData().isPondering ? 3 : 2) / 2.f;
          msecMargin = getMargin(msecUntilNextTC);
-         ms = static_cast<TimeType>(static_cast<float>(msecUntilNextTC + remainingIncr - msecMargin) / static_cast<float>(moveUntilNextTC));
+         ms = static_cast<TimeType>((static_cast<float>(msecUntilNextTC + remainingIncr - msecMargin) / static_cast<float>(moveUntilNextTC)) * ponderingCorrection);
       }
    }
 
@@ -90,10 +131,10 @@ TimeType getNextMSecPerMove(const Position& p) {
          // we have dynamic information here :
          // - move to go before next TC
          // - current remaining time
-         // remainings increment sum is computed
+         // remainings increment sum is computed (moveToGo moves bring moveToGo-1 increments, received after each move)
          // a margin will be used
          // a correction factor is applied for UCI pondering in order to search longer ///@todo why only 3/2 ...
-         const TimeType remainingIncr = moveToGo * msecIncLoc;
+         const TimeType remainingIncr = (moveToGo - 1) * msecIncLoc;
          const float ponderingCorrection = (ThreadPool::instance().main().getData().isPondering ? 3 : 2) / 2.f;
          msecMargin = getMargin(msecUntilNextTC);
          ms = static_cast<TimeType>((static_cast<float>(msecUntilNextTC + remainingIncr - msecMargin) / static_cast<float>(moveToGo) ) * ponderingCorrection);
@@ -114,33 +155,35 @@ TimeType getNextMSecPerMove(const Position& p) {
       // moreover, we won't assume that receiving an increment once is enough to be sure we will receive it next time
       // so we won't try to live on increment too soon. This will only happens when the game goes on and "nmoves" gets smaller...
 
-      // if increment is smaller than the minimal lost by move, this is a "risky TC situation"
-      const bool riskySituation = msecInc < msecMinimal;
+      // an increment smaller than the minimal time lost by move is useless, this is a "risky TC situation":
+      // fixed horizon of 28 moves, no increment bonus. A larger increment is trusted progressively, the weight w
+      // going from 0 (useful increment of 0) to 1 (useful increment of msecMinimal and more, the usual case), so
+      // that the allocation does not jump when the increment crosses msecMinimal.
+      const TimeType usefulInc = std::max(static_cast<TimeType>(0), msecIncLoc - msecMinimal);
+      const float    w         = std::min(1.f, static_cast<float>(usefulInc) / static_cast<float>(msecMinimal));
       // in case of a non risky situation, we can make some correction
       // if game is long we will hope the end is near (between 0 and 15)
-      const int gameLengthContrib = riskySituation ? static_cast<int>(std::min(15.f, p.halfmoves / 20.f))
-                                                   : static_cast<int>(std::min(15.f, p.halfmoves / 10.f));
+      const int gameLengthContrib = static_cast<int>(std::min(15.f, p.halfmoves / 10.f));
       // if material is low we will hope the end is near (between 0 and 15)
       ScoreType sw = 0;
       ScoreType sb = 0;
       const float gp = gamePhase(p.mat, sw, sb);
-      const int gamePhaseContrib  = riskySituation ? 0
-                                                   : static_cast<int>((1.f-gp)*15);
+      const int gamePhaseContrib  = static_cast<int>((1.f-gp)*15);
       // the applied correction will be the bigger one
-      const int nmovesCorrection = std::max(gameLengthContrib, gamePhaseContrib);                                                    
-      const int nmoves = riskySituation ? 28 : (16 - nmovesCorrection); 
+      const int nmovesCorrection = std::max(gameLengthContrib, gamePhaseContrib);
+      const float nmoves = (1.f - w) * 28.f + w * static_cast<float>(16 - nmovesCorrection);
 
       if (nmoves * msecMinimal > msecUntilNextTC){
          Logging::LogIt(Logging::logGUI) << Logging::_protocolComment[Logging::ct] << "Minic is in time trouble ...";
       }
 
       msecMargin = getMargin(msecUntilNextTC);
-      const float frac = (static_cast<float>(msecUntilNextTC - msecMargin) / static_cast<float>(nmoves));
-      const float incrBonus = riskySituation ? 0 : std::min(0.9f * msecIncLoc, msecUntilNextTC - msecMargin - frac);
+      const float frac = (static_cast<float>(msecUntilNextTC - msecMargin) / nmoves);
+      const float incrBonus = w * std::min(0.9f * msecIncLoc, msecUntilNextTC - msecMargin - frac);
       const float ponderingCorrection = (ThreadPool::instance().main().getData().isPondering ? 3 : 2) / 2.f;
       ms = static_cast<TimeType>( (frac + incrBonus) * ponderingCorrection);
 
-      Logging::LogIt(Logging::logInfo) << "risky ?           " << riskySituation;
+      Logging::LogIt(Logging::logInfo) << "increment weight  " << w;
       Logging::LogIt(Logging::logInfo) << "msecIncLoc        " << msecIncLoc;
       Logging::LogIt(Logging::logInfo) << "msecUntilNextTC   " << msecUntilNextTC;
       Logging::LogIt(Logging::logInfo) << "gameLengthContrib " << gameLengthContrib;
@@ -174,6 +217,7 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
 
    // set TimeMan as the protocol would
    maxNodes        = 0;
+   resetLag();
    overHead        = 0;
    msecPerMove     = tcType == TC_fixed ? initialTime : static_cast<TimeType>(-1);
    isDynamic       = tcType != TC_fixed;
@@ -240,6 +284,7 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
              << std::setw(6) << maxTime << "  " << std::setw(6) << spent;
          Logging::LogIt(Logging::logGUI) << row.str();
          remaining  -= spent + guiLag;
+         lastThinkMs = spent; // as the search driver does, so that the lag is measured on the next move
          totalSpent += spent;
          ++ownMoves;
          if (tcType != TC_fixed) {
@@ -264,7 +309,8 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    Logging::LogIt(Logging::logGUI) << "End of TC simulation: " << (flagged ? "FAILED, clock ran out" : "success") << " after " << ownMoves
                                    << " engine moves, " << totalSpent << " ms spent"
                                    << (tcType == TC_fixed ? std::string("") : ", lowest remaining " + std::to_string(minRemaining) + " ms")
-                                   << (unsafeMax ? ", hard limit (max) would flag on " + std::to_string(unsafeMax) + " moves" : "");
+                                   << (unsafeMax ? ", hard limit (max) would flag on " + std::to_string(unsafeMax) + " moves" : "")
+                                   << (lagEstimate > 0 ? ", measured lag " + std::to_string(lagEstimate) + " ms" : "");
    return !flagged;
 }
 

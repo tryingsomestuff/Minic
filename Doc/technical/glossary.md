@@ -386,7 +386,7 @@ Details: [time and parallelism](https://github.com/tryingsomestuff/Minic/blob/ma
 | Maximum time | Additional allocation cap; final floor and sampled checks mean it is not a formal hard real-time guarantee. |
 | Minimum time floor | Best-effort lower allowance, normally 20 ms, which can exceed tiny remaining/max budgets. |
 | Allocation horizon | Estimated number of future moves to divide available clock across; not searched ply depth. |
-| Risky situation | Small/missing increment triggers the conservative timing branch. |
+| Risky situation | An increment of at most 20 ms (or none) is ignored and the sudden-death horizon is 28 moves; between 20 and 40 ms the allocation blends progressively into the normal branch. |
 | Forced move | Difficulty category reducing allowance, not proof that the game is forced to its conclusion. |
 | Easy move | Historic time category still represented; current source notes it is no longer used. |
 | Iteration emergency | Within one dynamic-clock search, a completed depth above 14 scores more than 64 below depth - 2; the allowance is tripled, capped at one fifth of the remaining clock. Separate from between-root game evolution. |
@@ -396,8 +396,9 @@ Details: [time and parallelism](https://github.com/tryingsomestuff/Minic/blob/ma
 | Variability | Heuristic root-score instability state $v$ (reset to 1 per search, multiplied by `1 + depth/100` or 0.98 per depth above 12) giving the time factor $2/(1+e^{1-v})$; not neural variance. |
 | Effective branching factor / EBF | Node-count-derived search growth estimate used to forecast another iteration. |
 | Forecast / soft limit | Stop iterating when `elapsed * 1.2 * EBF` exceeds the adjusted allowance (dynamic clocks only); a prediction, not a measured future duration. |
+| Measured lag | Clock time charged outside the search, deduced from consecutive engine clocks; it raises the minimum margin above `MinMoveOverHead`. |
 | Hard limit | `timeCheck()` raises the stop flag once elapsed time exceeds the adjusted allowance, aborting the unfinished iteration. |
-| Pondering correction | Factor 1.5 applied to moves-to-go and sudden-death allocations when the main worker's `isPondering` flag is still set from the previous search, otherwise 1. |
+| Pondering correction | Factor 1.5 applied to repeating, moves-to-go and sudden-death allocations when the main worker's `isPondering` flag is still set from the previous search, otherwise 1. |
 | Pondering | Search while the opponent is thinking, with distinct protocol/time-state behavior. |
 | Ponderhit | Notification that predicted opponent play occurred; changes how ongoing work is timed/reported. |
 | Stop sampling | Periodic PVS checks rather than a wall-clock check on every node; qsearch mainly observes the stop flag. |

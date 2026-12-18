@@ -115,6 +115,19 @@ The `MinMoveOverHead` option (`DynamicConfig::moveOverHead`, default 50 ms,
 range 10 to 1000 ms) is the minimum safety margin. Out-of-range values are
 rejected with a warning and leave the previous value in place.
 
+The engine also measures the lag charged to its clock outside the search
+(GUI, communication, scheduling). The search driver stores the duration of
+each engine search in `TimeMan::lastThinkMs`; on the next engine move,
+`getNextMSecPerMove()` expects the clock to be the previous one minus that
+duration plus the increment, and the missing part is the observed lag. The
+estimate `lagEstimate` follows a larger value at once and forgets a smaller
+one by 10% per move; the minimum margin becomes
+`max(MinMoveOverHead, 1.5 * lagEstimate)`. A measure is only taken between two
+consecutive engine moves of the same game with a known clock (not across a
+new control, a takeback or a new position), and negative or implausible
+values (over 10 s, for instance a pondering credit) are ignored. A new game
+(`ucinewgame`, XBoard `new`) resets it.
+
 ## Initial allocation
 
 `getNextMSecPerMove()` tests the controls in this order:
@@ -123,12 +136,16 @@ rejected with a warning and leave the previous value in place.
 |---|---|
 | Fixed nodes (`maxNodes > 0`) | `targetTime = maxTime = INFINITETIME` (30 days); node counting drives stopping. |
 | Fixed move time (`msecPerMove > 0`) | `targetTime = maxTime = msecPerMove`, returned immediately (no overhead subtraction). This branch also covers `depth`, `mate`, `infinite` and `sd`, which use `INFINITETIME`. |
-| Repeating control (`nbMoveInTC > 0`, XBoard `level` with moves) | `(remaining + k*inc - margin) / k` with `k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)` moves until the next control. Requires `isDynamic`. |
-| UCI moves-to-go (`moveToGo > 0`) | `(remaining + moveToGo*inc - margin) / moveToGo`, times the pondering correction. Requires `isDynamic`. |
+| Repeating control (`nbMoveInTC > 0`, XBoard `level` with moves) | `(remaining + (k-1)*inc - margin) / k` with `k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)` moves until the next control, times the pondering correction. Requires `isDynamic`. |
+| UCI moves-to-go (`moveToGo > 0`) | `(remaining + (moveToGo-1)*inc - margin) / moveToGo`, times the pondering correction. Requires `isDynamic`. |
 | Sudden death (otherwise) | Divide by an estimated move horizon and add an increment bonus, times the pondering correction (below). Requires `isDynamic`. |
 
-The dynamic margin is 1% of the remaining time, clamped between
-`moveOverHead` and 3000 ms:
+The `k-1` increments account for the increment of a move being received only
+after it: the last move before a control brings none. XBoard and UCI therefore
+give identical allocations for the same control, pondering or not.
+
+The dynamic margin is 1% of the remaining time, clamped between the minimum
+margin (`MinMoveOverHead`, raised by the measured lag) and 3000 ms:
 
 ```cpp
 auto getMargin = [&](TimeType remainingTime){
@@ -139,19 +156,25 @@ auto getMargin = [&](TimeType remainingTime){
 ### Sudden death
 
 With only a remaining clock, the engine acts "as if" a fixed number of moves
-were left. An increment below `msecMinimal = 20` ms (including a missing
-increment, stored as `-1`) is a *risky situation*: the horizon is fixed at 28
-moves and the increment is ignored, because an engine cannot rely on an
-increment that may not arrive or is eaten by communication delays. Otherwise
-the horizon is `16 - max(gameLengthContrib, gamePhaseContrib)`, where
-`gameLengthContrib = int(min(15, halfmoves/10))` and
+were left. An increment of at most `msecMinimal = 20` ms (including a missing
+increment, stored as `-1`) is a *risky situation*: the horizon is 28 moves and
+the increment is ignored, because an engine cannot rely on an increment that
+may not arrive or is eaten by communication delays. With a useful increment
+(at least 40 ms) the horizon is `16 - max(gameLengthContrib, gamePhaseContrib)`,
+where `gameLengthContrib = int(min(15, halfmoves/10))` and
 `gamePhaseContrib = int((1 - gp) * 15)` grow as the game gets long or material
-disappears. With $T$ the remaining clock, $M$ the margin, $n$ the horizon and
-$I$ the increment:
+disappears. In between, a weight blends both, so that the allocation does not
+jump when the increment crosses 20 ms. With $T$ the remaining clock, $M$ the
+margin, $I$ the increment and $c$ the larger correction:
 
 $$
-f = \frac{T-M}{n},\qquad
-b = \begin{cases}0 & \text{risky}\\ \min(0.9\,I,\;T-M-f) & \text{otherwise}\end{cases},\qquad
+w = \min\Big(1, \frac{\max(0, I - 20)}{20}\Big),\qquad
+n = 28\,(1-w) + (16 - c)\,w,\qquad
+f = \frac{T-M}{n},
+$$
+
+$$
+b = w \cdot \min(0.9\,I,\;T-M-f),\qquad
 ms = \operatorname{trunc}\big((f+b)\cdot c_{\mathrm{ponder}}\big).
 $$
 
@@ -163,8 +186,8 @@ game. A "Minic is in time trouble ..." comment is printed when
 ### Pondering correction
 
 *Pondering* is searching on the opponent's time, on the move the engine
-expects the opponent to play. The UCI moves-to-go and sudden-death branches
-multiply by `ponderingCorrection`, which is 1.5 when the main worker's
+expects the opponent to play. The repeating, moves-to-go and sudden-death
+branches multiply by `ponderingCorrection`, which is 1.5 when the main worker's
 `isPondering` flag is set and 1 otherwise:
 
 ```cpp
@@ -660,7 +683,7 @@ version, commit and an optional `-dirty` marker) gets a `_<N>proc` suffix.
 
 Assume remaining clock 60000 ms, increment 500 ms, starting material,
 `halfmoves = 1`, no pondering correction, zero processing overhead and
-`MinMoveOverHead` no greater than 600 ms. This is non-risky:
+`MinMoveOverHead` (and measured lag) no greater than 600 ms. This is non-risky (`w = 1`):
 
 ```text
 margin = min(3000, 0.01*60000) = 600
@@ -764,18 +787,17 @@ scenarios and only check that the clock never runs out.
   and 12% at move 60, but a game longer than about 150 moves eventually flags:
   the allocation decays geometrically with the 28-move risky horizon, then the
   20 ms floor drains the rest. Games of a realistic length never flag.
-- **GUI lag needs `MinMoveOverHead` >= lag.** With a 100 ms lag, 60+0.6,
-  180+2 and 600+5 flag in 90 to 100% of the games with the default 50 ms
-  margin, and never with a 100 ms margin. No margin helps when the lag eats the
-  whole increment: 15+0.1 with a 100 ms lag flags anyway.
-- **The risky-increment switch is abrupt.** For a 10 s base, an increment of
-  19 ms gives 353 ms on the first move and keeps 29% of the clock at move 40;
-  20 ms gives 636 ms and only 4% at move 40.
-- **Repeating controls count one increment too many.** The repeating and
-  moves-to-go formulas add `k * increment` for the `k` moves left in the
-  control, although the increment of a move is only received after it. On the
-  last move of a control the target can exceed the clock; the hard limit
-  (`clock - margin`), applied by `getCurrentMoveMs()`, prevents the flag.
+- **The margin must cover the GUI lag**, which is why the lag is measured
+  (see protocol inputs). With a 100 ms lag and the default 50 ms
+  `MinMoveOverHead`, 60+0.6, 180+2 and 600+5 flagged in 90 to 100% of the
+  games before the measure, and never flag with it. No margin helps when the
+  lag eats the whole increment: 15+0.1 with a 100 ms lag flags anyway.
+- **The risky-increment switch is continuous.** For a 10 s base, increments of
+  19, 20, 21, 30 and 50 ms give 353, 353, 362, 463 and 663 ms on the first
+  move; before the blend, 20 ms jumped to 636 ms.
+- **The last move of a repeating control** stays within the clock (for
+  40/7200+30, 210 s for 212 s left); counting one increment too many used to
+  target more than the clock, only the hard limit avoided the flag.
 
 ## Measuring a timing change
 

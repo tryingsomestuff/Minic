@@ -18,6 +18,10 @@ extern TimeType targetTime, maxTime;
 extern int      moveToGo, nbMoveInTC;
 extern uint64_t maxNodes;
 extern bool     isDynamic; // true only when msecUntilNextTC holds the engine's real remaining clock (UCI wtime/btime, XBoard level/time)
+// lag measurement: the search driver stores the duration of each engine search in lastThinkMs, getNextMSecPerMove()
+// compares the next clock with the expected one and raises the minimum margin above the measured lag (lagEstimate)
+extern TimeType lastThinkMs, lagEstimate;
+void resetLag(); // new game
 
 const TimeType msecMinimal = 20; // the minimum time "lost" by move (for instance when parsing input)
 

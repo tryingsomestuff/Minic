@@ -168,6 +168,7 @@ void init(const Protocol pr) {
    state = st_none;
    depth = -1;
    protocol = pr;
+   TimeMan::resetLag();
    newGame();
 }
 
