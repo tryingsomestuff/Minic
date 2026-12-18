@@ -15,6 +15,10 @@ constexpr int horizonCorrRampDepth = 8; // plies past horizonCorrMinDepth to rea
    return std::min(maxBucket, Abs(v) / step);
 }
 
+// The first bucket measures how much the TT opinion on the position disagrees with the corrected static eval
+// (0 without TT entry). ttRefScore is the caller's evalScore: the TT eval field when probing (it holds the raw static eval
+// for eval-only entries, or a search score stored by a cutoff), and possibly the TT search
+// score when updating (nodes using a TT score are not corrected but still feed the table).
 [[nodiscard]] FORCE_FINLINE Hash horizonKey(ScoreType baselineEval, ScoreType ttRefScore, bool hasTTHint, bool pvnode, bool cutNode) {
    const int ttDisagreementBucket = hasTTHint ? corrBucketAbs(static_cast<int>(ttRefScore) - static_cast<int>(baselineEval), 24, 7) : 0;
    const int nodeTypeBucket = pvnode ? 0 : (cutNode ? 1 : 2);

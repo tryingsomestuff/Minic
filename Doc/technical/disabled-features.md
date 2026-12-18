@@ -653,13 +653,19 @@ over 8 plies.
 **Caveats.**
 - The `config.hpp` comment mentions "depth/volatility/tt/node-type". The key
   actually has no volatility component; depth only enters through the ramp.
-- `pvs` calls `horizonCorrection` only when `evalScoreIsHashScore` is false,
-  and passes `evalScore` as `ttRefScore`. At that point `evalScore` equals the
-  raw static score, so at probe time the "TT disagreement" bucket measures
-  `|staticScore - correctedStaticScore|`, i.e. the size of the pawn plus non-pawn
-  correction. Updates, by contrast, pass the possibly TT-derived `evalScore`.
-  Probe and update contexts can therefore differ. Check this before judging
-  the idea from match results.
+- `pvs` calls `horizonCorrection` only when `evalScoreIsHashScore` is false (a
+  TT search score is never corrected) and passes `evalScore` as `ttRefScore`.
+  Without TT entry the disagreement bucket is 0. With one, `evalScore` is the
+  TT eval field `e.e`: the raw static eval for eval-only entries (the bucket is
+  then the size of the pawn plus non-pawn correction), or a search score
+  stored by a cutoff or a final write (see the
+  [evaluation-field caveat](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/tables-and-history.md#the-evaluation-field-caveat)),
+  a real disagreement with the TT. Updates pass the same `evalScore`, which may
+  also be the TT search score: nodes using a TT score are not corrected but
+  still feed the table. Probe and update thus measure the same idea, the TT
+  opinion against the corrected eval, from slightly different TT fields. If the
+  eval field ever becomes strictly the raw static eval, pass the TT search
+  score explicitly to keep this meaning.
 - Its clamp `correctionHistoryMaxHorizon` (24) is a tuning option only in
   `WITH_SEARCH_TUNING` builds.
 
