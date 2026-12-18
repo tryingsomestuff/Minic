@@ -1,12 +1,15 @@
 #include "moveGen.hpp"
 
 #include "dynamicConfig.hpp"
+#include "hash.hpp"
 #include "logging.hpp"
 #include "material.hpp"
 #include "moveApply.hpp"
+#include "moveSort.hpp"
 #include "positionTools.hpp"
 #include "searcher.hpp"
 #include "tools.hpp"
+#include "transposition.hpp"
 
 ScoreType randomMover(const Position& p, PVList& pv, const bool isInCheck) {
    MoveList moves;
@@ -31,5 +34,25 @@ ScoreType randomMover(const Position& p, PVList& pv, const bool isInCheck) {
       return 0; // found one valid move
    }
    // no move is valid ...
+   return isInCheck ? matedScore(0) : 0;
+}
+
+ScoreType instantMove(Searcher& context, const Position& p, PVList& pv, const bool isInCheck) {
+   MoveList moves;
+   MoveGen::generate<MoveGen::GP_all>(p, moves, false);
+   if (moves.empty()) return isInCheck ? matedScore(0) : 0;
+   TT::Entry e;
+   DISCARD TT::getEntry(context, p, computeHash(p), 0, e);
+   CMHPtrArray cmhPtr;
+   context.getCMHPtr(p.halfmoves, cmhPtr);
+   MoveSorter::score(context, moves, p, 0.5f, 0, cmhPtr, true, isInCheck, (e.h != nullHash && e.m != INVALIDMINIMOVE) ? &e : nullptr);
+   MoveSorter::sort(moves);
+   for (const auto& m : moves) {
+      Position p2 = p;
+      if (const MoveInfo moveInfo(p2, m); !applyMove(p2, moveInfo, true)) continue; // legality only, no NNUE update
+      pv.emplace_back(m);
+      return 0;
+   }
+   // no legal move
    return isInCheck ? matedScore(0) : 0;
 }

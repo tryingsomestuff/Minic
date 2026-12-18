@@ -56,8 +56,14 @@ void setFeature() {
    Logging::LogIt(Logging::logGUI) << "feature done=1";
 }
 
+namespace {
+// when the last opponent move was received, to measure the processing time until our search starts (TimeMan::overHead)
+std::optional<Clock::time_point> oppMoveTime;
+} // namespace
+
 // here we apply a move from the opponent
 bool receiveOppMove(const std::string& command) {
+   oppMoveTime = Clock::now();
    std::string mstr(command);
    COM::stop();
    if (const size_t p = command.find("usermove"); p != std::string::npos) mstr = mstr.substr(p + 8);
@@ -353,6 +359,9 @@ void xboard() {
       // move as computer if mode is equal to stm
       if (static_cast<int>(mode) == static_cast<int>(stm) && COM::state == COM::st_none) {
          Logging::LogIt(Logging::logInfo) << "xboard search launched";
+         // we take into account the time needed to process the opponent move, as UCI does for "position"
+         TimeMan::overHead = oppMoveTime ? getTimeDiff(*oppMoveTime) : 0;
+         oppMoveTime.reset();
          COM::thinkAsync(COM::st_searching);
          Logging::LogIt(Logging::logInfo) << "xboard async started";
       }

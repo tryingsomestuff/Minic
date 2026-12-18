@@ -165,7 +165,7 @@ in [cli.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/cli.cpp
 | `-testmove` | `<fen>` | Apply the hard-coded move from square 8 to 16 (a2a3) and print the result. |
 | `-attacked`, `-cov` | `<fen> <square index>` | Attack bitboard on a square, or coverage of the piece standing on it. |
 | `-kpk`, `-probe` | `<fen>` | KPK bitbase or Syzygy probe. |
-| `-timeTest` | `[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0] [mode=auto\|xboard\|uci\|fixed] [ponder=0] [spend=target\|max\|burst\|vary] [max engine moves=300]` | Simulate time allocation over a game for every control type; exits with status 1 if the clock runs out (see [simulating a time control](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#simulating-a-time-control--timetest) and `Tools/timeman/tc_sweep.py`). |
+| `-timeTest` | `[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0] [mode=auto\|xboard\|uci\|fixed] [ponder=0] [spend=target\|max\|burst\|vary] [max engine moves=300]` | Simulate time allocation over a game for every control type (summary with `-minOutputLevel 3`, every move with `-minOutputLevel 2`); exits with status 1 if the clock runs out (see [simulating a time control](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#simulating-a-time-control--timetest) and `Tools/timeman/tc_sweep.py`). |
 | `-selfplay` | `[depth=15] [games=1]` | Self-play games; with `-genFen 1` they also write training positions. |
 | `-spsa` | none | Print numeric options in SPSA input format. |
 | `-uci`, `-xboard` | none | Protocol loops; no argument at all also means UCI. |
@@ -176,7 +176,7 @@ For example:
 Dist/Minic3/minic_dev_linux_x64 -perft start 6
 Dist/Minic3/minic_dev_linux_x64 -analyze "r1bqkb1r/pp3ppp/1np1pn2/6N1/2BP4/8/PPP1QPPP/R1B1K1NR w KQkq - 1 1" 20
 Dist/Minic3/minic_dev_linux_x64 -see start e2e4 0
-Dist/Minic3/minic_dev_linux_x64 -timeTest 60000 500 -1 0
+Dist/Minic3/minic_dev_linux_x64 -timeTest 60000 500 -1 0 -minOutputLevel 3
 ```
 
 A FEN argument is checked against a regular expression before `readFEN()`;

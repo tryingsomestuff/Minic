@@ -50,6 +50,7 @@ DEFAULT_ENGINES = [os.path.join(REPO, 'Dist', 'Minic3', 'minic_dev_linux_x64'), 
 # simulation row: move, to-go, remaining, target, max, spent ("-" when not applicable)
 ROW = re.compile(r'^\s*(\d+)\s+(\S+)\s+(\S+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s*$')
 END = re.compile(r'^End of TC simulation: (\w+)')
+LOGGED = re.compile(r'^(info string |# )?Info\S* .*?\d+:\d+:\d+-\d+: ')
 UNSAFE = re.compile(r'hard limit \(max\) would flag on (\d+) moves')
 MOVE, TOGO, REMAINING, TARGET, MAX, SPENT = range(6)
 
@@ -120,10 +121,13 @@ def simulate_once(engine, sc):
     mode = 'fixed' if tc.kind == 'fixed' else sc.mode
     # no network is needed to simulate allocations, skipping it makes the startup much faster
     cmd = [engine, '-timeTest', str(tc.base_ms), str(tc.inc_ms), str(tc.moves), str(sc.lag), mode, '1' if sc.ponder else '0',
-           sc.spend, str(sc.max_moves), '-moveOverHead', str(sc.overhead), '-NNUEFile', 'none']
+           sc.spend, str(sc.max_moves), '-moveOverHead', str(sc.overhead), '-NNUEFile', 'none', '-minOutputLevel', '2']
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=300).stdout
     rows, flagged, unsafe = [], True, 0
     for line in out.splitlines():
+        # simulation lines are logged as "<protocol comment><level> <date>: <text>"
+        if LOGGED.match(line):
+            line = line.split(': ', 1)[1]
         m = ROW.match(line)
         if m:
             togo = int(m.group(2)) if m.group(2) != '-' else -1
@@ -189,11 +193,11 @@ def max_jump(sc):
     return worst
 
 
-def short_moves(sc):
-    """Moves searched with less than 20 ms (time trouble), and the median engine move where it starts."""
+def first_and_count(sc, mask_fn):
+    """Mean number of moves matching mask_fn per game, and the median engine move where it starts."""
     counts, firsts = [], []
     for g in sc.games:
-        short = np.nonzero(g.rows[:, TARGET] < 20)[0]
+        short = np.nonzero(mask_fn(g.rows))[0]
         counts.append(len(short))
         if len(short):
             firsts.append(int(g.rows[short[0], MOVE]))
@@ -202,7 +206,9 @@ def short_moves(sc):
 
 def summary(sc):
     leftovers = control_leftovers(sc)
-    nshort, first_short = short_moves(sc)
+    # a panic move is instant (spent 0), a time-trouble move is a real search with less than 20 ms
+    nshort, first_short = first_and_count(sc, lambda r: (r[:, TARGET] < 20) & (r[:, SPENT] > 0))
+    npanic, first_panic = first_and_count(sc, lambda r: r[:, SPENT] == 0)
     return {
         'scenario': sc.label(),
         'games': len(sc.games),
@@ -217,6 +223,8 @@ def summary(sc):
         'control leftover ms': statistics.median(leftovers) if leftovers else None,
         'moves <20ms': nshort,
         'first <20ms': first_short,
+        'panic moves': npanic,
+        'first panic': first_panic,
         'max jump x': max_jump(sc),
     }
 

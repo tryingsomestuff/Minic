@@ -75,6 +75,10 @@ struct CastlingTraits<T_bks>{
 
 [[nodiscard]] ScoreType randomMover(const Position& p, PVList& pv, const bool isInCheck);
 
+// Instant move without search (time panic, see TimeMan::panic): the TT move if any, else the best legal move according to
+// the usual move ordering (good captures, killers, history). Fills pv with this single move and returns a neutral score.
+[[nodiscard]] ScoreType instantMove(Searcher& context, const Position& p, PVList& pv, const bool isInCheck);
+
 namespace MoveGen {
 
 enum GenPhase { GP_all = 0, GP_cap = 1, GP_quiet = 2, GP_evasion = 3 };

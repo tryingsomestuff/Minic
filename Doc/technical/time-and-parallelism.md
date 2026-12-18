@@ -48,10 +48,28 @@ at two places:
 | Test | Where | Comparison |
 |---|---|---|
 | Soft (forecast) | Search driver, after each completed depth of the main worker (first MultiPV line only), when `TimeMan::isDynamic` | `elapsed * 1.2 * EBF > allowed` stops iterative deepening. |
-| Hard (abort) | `timeCheck()` at PVS entry, sampled every 1024 calls | `elapsed > allowed` raises the stop flag, discarding the unfinished iteration. |
+| Hard (abort) | `timeCheck()` at PVS entry, sampled every 1024 calls, once a first iteration has completed | `elapsed > allowed` raises the stop flag, discarding the unfinished iteration. |
 
 `maxTime` is a cap on the adjusted allocation, not a separate deadline, and a
 final 2 ms floor (`msecMinimalSearch`) can exceed it (see below).
+
+### Protection against flagging
+
+Several layers keep the engine from losing on time, from the normal case to
+an almost empty clock:
+
+| Layer | Where | Effect |
+|---|---|---|
+| Safety margin | `getNextMSecPerMove()` | Every allocation keeps `margin = max(min(1% of the clock, 3000 ms), MinMoveOverHead, 1.5 * measured lag)` off the clock. |
+| Measured lag | `getNextMSecPerMove()`, from consecutive clocks | Time charged outside the search (GUI, communication, protocol processing, thread wake-up), see [protocol inputs](#protocol-inputs). |
+| Processing overhead | `uci.cpp` (`position`), `xboard.cpp` (opponent move) | Subtracted from the target time (`TimeMan::overHead`). |
+| Hard limit | `maxTime = min(clock - margin, 7 * target)` | Caps every in-search time extension (emergency, booming, variability). |
+| Search floor | `msecMinimalSearch` = 2 ms | With little clock the engine still searches a few milliseconds; it never plays a random move for lack of time. |
+| First iteration | `timeCheck()` | The time stop waits for a completed iteration, so there is always a move to play. |
+| Panic | `TimeMan::panic`, `instantMove()` | Below twice the cost of a short search plus the lag, an instant move without search (TT move or best ordered move), see [panic mode](#panic-mode). |
+
+[`-timeTest` and `Tools/timeman/tc_sweep.py`](#simulating-a-time-control--timetest)
+replay these rules over random games to check them for any time control.
 
 ## Protocol inputs
 
@@ -74,8 +92,8 @@ parses:
 `TimeMan::maxNodes` is not part of the reset list, so a node limit given by
 one `go nodes` remains in force for later `go` commands until another value is
 assigned. `TimeMan::overHead` is the time spent processing the last UCI
-`position` command; the XBoard path never assigns it, so it keeps its initial
-value 0 there.
+`position` command, or in XBoard the time from receiving the opponent move to
+launching the search; it is subtracted from the target time.
 
 XBoard sets the same variables: `level` stores a moves-per-session control
 (`nbMoveInTC`, `msecInTC`, `msecInc`) and, since the whole control is still
@@ -231,6 +249,31 @@ Before iterative deepening, `searchDriver()` can bypass the search:
 - `Level == 0` or `p.halfmoves < RandomPly` (default 0): play
   `randomMover()`'s random legal move. Lack of time never selects it: with
   less than 20 ms the engine still plays a short real search.
+- Panic (`TimeMan::panic`, main worker of a game search with a known clock):
+  play an instant move without searching, the TT move if any, else the best
+  legal move according to the usual move ordering (good captures, killers,
+  history). See [panic mode](#panic-mode).
+
+### Panic mode
+
+When the clock is too short for even the smallest search, an instant move
+gives the best chance not to flag and leaves the opponent to spend its own
+clock. `getNextMSecPerMove()` decides it after the allocation:
+
+```text
+panic = remaining clock < panicFactor * (searchCostEstimate + lagEstimate)     (panicFactor = 2)
+```
+
+`searchCostEstimate` is the measured duration of a search given the smallest
+budget (`msecMinimalSearch`), depth 1 and thread wake-up included: it follows
+a longer duration at once and forgets a shorter one by 10% per measure,
+starting from 5 ms; panic moves are not measured. `lagEstimate` is the lag
+measured from the clocks (see protocol inputs), which also contains the
+protocol processing, so the threshold is about 10 ms with a local GUI and one
+thread, more with many threads or a slow GUI. Both estimates are reset by a
+new game. An instant move costs only the lag, so the clock stops draining
+except through the lag: without lag, a game without increment no longer
+flags, while a lag larger than the remaining clock cannot be avoided.
 
 ## Adjusting time during search
 
@@ -742,25 +785,35 @@ hard limit `maxTime` and floored at `msecMinimalSearch` (2 ms).
 
 `ponder=1` sets the main worker's `isPondering` flag, so the 1.5 pondering
 correction is applied; ponder hits are not simulated, so no time is gained
-back. The GUI lag is subtracted from the clock after each move;
-`MinMoveOverHead` (`-moveOverHead <ms>`) sets the minimum margin as in play.
-The game ends after the given number of engine moves, at the end of the random
-game, or at move 300; random games are usually much longer than real ones.
+back. The GUI lag is subtracted from the clock after each move. The simulation
+feeds the same measurements as the search driver (`lastThinkMs` after each
+move), so the measured lag raises the margin, the short-search cost is
+estimated and panic moves are played as in a real game; `MinMoveOverHead`
+(`-moveOverHead <ms>`) sets the minimum margin. A panic move costs only the
+lag. The game ends after the given number of engine moves, at the end of the
+random game, or at move 300; random games are usually much longer than real
+ones.
 
-Each engine move prints the moves until the next control, the remaining clock,
-the target time, the hard limit `maxTime` and the time spent. The summary
-reports the engine moves played, the total time spent, the lowest remaining
-clock, and how many moves would flag if the hard limit were fully used
-(including GUI lag). The command exits with status 1 when the clock runs out,
-so a script or a pytest case detects it.
+The output follows the usual developer-tool logging levels: the header and
+the summary are `logInfoPrio` messages (shown with `-minOutputLevel 3`), the
+per-move table is `logInfo` (`-minOutputLevel 2`). Each engine move shows the
+moves until the next control, the remaining clock, the target time, the hard
+limit `maxTime` and the time spent (0 for a panic move). The summary reports
+the engine moves played, the total time spent, the lowest remaining clock, how
+many moves would flag if the hard limit were fully used (including GUI lag),
+the measured lag, and the moves searched with less than 20 ms and the panic
+moves with the first of each. Whatever the output level, the command exits
+with status 1 when the clock runs out, so a script or a pytest case detects
+it.
 
 ```sh
-minic -timeTest 60000 500           # 1 min + 0.5 s sudden death
-minic -timeTest 300000 0 40         # XBoard: 40 moves in 5 min, repeating
-minic -timeTest 300000 0 40 0 uci   # same control, UCI movestogo
-minic -timeTest 1000 0 -1 0 fixed   # 1 s per move
-minic -timeTest 180000 2000 -1 0 auto 0 burst        # 3 + 2 with emergencies
-minic -timeTest 60000 500 -1 100 -moveOverHead 150   # GUI lag covered by the margin
+minic -timeTest 60000 500 -minOutputLevel 2           # 1 min + 0.5 s sudden death, every move
+minic -timeTest 300000 0 40 -minOutputLevel 3         # XBoard: 40 moves in 5 min, summary only
+minic -timeTest 300000 0 40 0 uci -minOutputLevel 3   # same control, UCI movestogo
+minic -timeTest 1000 0 -1 0 fixed -minOutputLevel 3   # 1 s per move
+minic -timeTest 180000 2000 -1 0 auto 0 burst -minOutputLevel 3   # 3 + 2 with emergencies
+minic -timeTest 15000 0 -1 0 auto 0 target 300 -minOutputLevel 3  # 15 s without increment: short searches, then panic moves
+minic -timeTest 60000 500 -1 100 -minOutputLevel 3   # 100 ms GUI lag, measured and covered by the margin
 ```
 
 ### Exploring with `Tools/timeman/tc_sweep.py`
@@ -774,11 +827,11 @@ seconds), `40/900` or `40/900+1` (repeating) and `fixed:1000` (ms per move).
 |---|---|
 | `run TC... [--mode uci] [--lag] [--overhead] [--spend] [--ponder] [--games] [--moves]` | Statistics table, one PNG per TC (clock, time per move with target and hard limit, share of the clock spent per move, control boundaries and flags) and a comparison PNG. |
 | `sweep` | Safety and efficiency grid over common TCs (15+0.1 to 40/7200+30), GUI lags and spend policies: CSV and bar chart of flagged games and clock left at move 40. |
-| `overhead TC --lag MS` | Smallest `MinMoveOverHead` that never flags. |
+| `overhead TC --lag MS` | Smallest `MinMoveOverHead` that never flags (the measured lag usually makes the default enough). |
 | `consistency` | XBoard `level` and UCI `movestogo` allocations are identical, fixed time is exact, and the 20 ms risky-increment switch. |
 
 The statistics are: flagged games, moves where the hard limit would flag,
-moves searched with less than 20 ms and the first of them, lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
+moves searched with less than 20 ms and panic moves with the first of each, lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
 time), clock left when a repeating control ends, and the largest ratio
 between two consecutive targets. The pytest `time_*` cases run a few of these
 scenarios and only check that the clock never runs out.
@@ -795,10 +848,11 @@ scenarios and only check that the clock never runs out.
   and 12% at move 60. The allocation decays geometrically with the 28-move
   risky horizon: it falls under 20 ms (the `moves <20ms` statistic) around
   engine move 48 at 3+0, 93 at 15+0 and 131 at 60+0, where the engine keeps
-  searching with a few milliseconds. Only much longer games eventually flag.
+  searching with a few milliseconds. Panic moves (the `panic moves`
+  statistic) only start around move 170 to 250, and without lag these
+  controls no longer flag (77 to 87% of the random games flagged before).
   Before `msecMinimalSearch`, any allocation under 20 ms played a random move,
-  from about 610 ms left until the end of the game, since random moves did not
-  use the clock any more.
+  from about 610 ms left until the end of the game.
 - **The lag is not part of the no-increment allocation.** Each move costs its
   allocation plus the lag, but the horizon assumes it costs the allocation
   only: with a 50 ms lag, 3+0 flags around move 33 and 15+0 around move 70.

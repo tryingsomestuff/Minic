@@ -21,6 +21,12 @@ extern bool     isDynamic; // true only when msecUntilNextTC holds the engine's 
 // lag measurement: the search driver stores the duration of each engine search in lastThinkMs, getNextMSecPerMove()
 // compares the next clock with the expected one and raises the minimum margin above the measured lag (lagEstimate)
 extern TimeType lastThinkMs, lagEstimate;
+// panic mode: with less clock than panicFactor times the cost of a short search plus the lag, getNextMSecPerMove() sets
+// panic and the search driver plays an instant move (TT move or best ordered move) instead of searching
+extern TimeType searchCostEstimate; // measured duration of a short search (time trouble), including thread wake-up
+extern bool     panic;
+const TimeType  defaultSearchCost = 5; // before any short search was measured (ms)
+const int       panicFactor       = 2;
 void resetLag(); // new game
 
 const TimeType msecMinimal       = 20; // the minimum time "lost" by move (for instance when parsing input), used for the risky increment and time trouble

@@ -207,6 +207,14 @@ void Searcher::searchDriver(bool postMove) {
       goto pvsout;
    }
 
+   // panic: not even a short search fits in the clock (see TimeMan::panic), play an instant move without searching:
+   // the TT move if any, else the best move according to the usual move ordering (good captures, killers, history)
+   if (TimeMan::panic && TimeMan::isDynamic && isMainThread() && !subSearch && Distributed::isMainProcess()) {
+      _data.score = instantMove(*this, p, _data.pv, isInCheck);
+      Logging::LogIt(Logging::logInfo) << "Panic move " << (_data.pv.empty() ? std::string("none") : ToString(_data.pv[0]));
+      goto pvsout;
+   }
+
    // forced move detection
    // only main thread here (stopflag will be triggered anyway for other threads if needed)
    if (!Distributed::moreThanOneProcess() && isMainThread() && DynamicConfig::multiPV == 1 && isFiniteTimeSearch && currentMoveMs > 100) { ///@todo should work with nps here

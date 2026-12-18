@@ -15,7 +15,8 @@ int      moveToGo = -1, nbMoveInTC = -1;
 uint64_t maxNodes = 0;
 bool     isDynamic = false;
 
-TimeType lastThinkMs = -1, lagEstimate = 0;
+TimeType lastThinkMs = -1, lagEstimate = 0, searchCostEstimate = defaultSearchCost;
+bool     panic = false;
 
 namespace {
 TimeType prevRemaining    = -1;    // engine clock given for the previous engine move
@@ -25,6 +26,9 @@ bool     prevEndedControl = false; // the previous engine move was the last one 
 // The clock received now should be the previous one, minus our thinking time, plus the increment.
 // What is missing is spent outside the search (GUI, communication, process scheduling): the lag.
 void updateLagEstimate(const Position& p, const bool lastMoveOfControl) {
+   // the previous search had the smallest budget (and was not an instant panic move): its real duration, depth 1 and
+   // thread wake-up included, is what a short search costs (targetTime and panic still hold the previous decision here)
+   if (lastThinkMs >= 0 && !panic && targetTime <= msecMinimalSearch) searchCostEstimate = std::max(lastThinkMs, searchCostEstimate * 9 / 10);
    if (isDynamic && prevRemaining >= 0 && lastThinkMs >= 0 && !prevEndedControl && p.halfmoves == prevHalfmoves + 2) {
       const TimeType observed = prevRemaining - lastThinkMs + std::max(msecInc, static_cast<TimeType>(0)) - msecUntilNextTC;
       // a negative or huge value means the clock was set differently (pondering credit, clock edit, ...)
@@ -48,8 +52,10 @@ void init() {
 }
 
 void resetLag() {
-   lastThinkMs      = -1;
-   lagEstimate      = 0;
+   lastThinkMs        = -1;
+   lagEstimate        = 0;
+   searchCostEstimate = defaultSearchCost;
+   panic              = false;
    prevRemaining    = -1;
    prevHalfmoves    = -1;
    prevEndedControl = false;
@@ -59,6 +65,7 @@ TimeType getNextMSecPerMove(const Position& p) {
 
    const bool lastMoveOfControl = (nbMoveInTC > 0 && nbMoveInTC - ((p.moves - 1) % nbMoveInTC) == 1) || moveToGo == 1;
    updateLagEstimate(p, lastMoveOfControl);
+   panic = false;
 
    // the minimum margin covers the measured lag, with some room for jitter
    const TimeType msecMarginMin  = std::max(static_cast<TimeType>(DynamicConfig::moveOverHead), lagEstimate * 3 / 2);
@@ -201,6 +208,12 @@ TimeType getNextMSecPerMove(const Position& p) {
    targetTime = std::max(ms - overHead, msecMinimalSearch);
    // maxTime will be our limit even in case of trouble
    maxTime = std::min(msecUntilNextTC - msecMargin, targetTime * 7);
+   // panic: not even a short search fits in the clock anymore, an instant move gives the best chance not to flag
+   // (and to make the opponent flag first)
+   panic = msecUntilNextTC < panicFactor * (searchCostEstimate + lagEstimate);
+   if (panic)
+      Logging::LogIt(Logging::logInfo) << "Panic: " << msecUntilNextTC << " ms left, short search " << searchCostEstimate << " ms, lag "
+                                       << lagEstimate << " ms, playing an instant move";
    return targetTime;
 }
 
@@ -232,12 +245,12 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    const bool  savedPondering = mainData.isPondering;
    mainData.isPondering       = pondering;
 
-   Logging::LogIt(Logging::logGUI) << "TC simulation: " << modeNames[tcType] << ", time " << initialTime << " ms"
+   Logging::LogIt(Logging::logInfoPrio) << "TC simulation: " << modeNames[tcType] << ", time " << initialTime << " ms"
                                    << (withControls ? ", " + std::to_string(movesInTC) + " moves per control" : "")
                                    << ", increment " << std::max(increment, static_cast<TimeType>(0)) << " ms, GUI lag " << guiLag << " ms"
                                    << ", move overhead " << DynamicConfig::moveOverHead << " ms" << (pondering ? ", pondering correction" : "")
                                    << ", spend " << spendNames[spend];
-   Logging::LogIt(Logging::logGUI) << "move  to-go  remaining  target     max   spent";
+   Logging::LogIt(Logging::logInfo) << "move  to-go  remaining  target     max   spent";
 
    std::mt19937                          rng(std::random_device{}());
    std::uniform_real_distribution<float> varyFactor(0.5f, 2.f);
@@ -257,6 +270,8 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    int      unsafeMax    = 0;
    int      shortMoves   = 0;  // moves searched with less than msecMinimal (time trouble)
    int      firstShort   = -1;
+   int      panicMoves   = 0;  // instant moves played without search (panic)
+   int      firstPanic   = -1;
    bool     flagged      = false;
 
    while (p2.moves < 300 && ownMoves < maxEngineMoves) {
@@ -266,7 +281,11 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
          if (tcType != TC_fixed) msecUntilNextTC = remaining;
          if (tcType == TC_movestogo) moveToGo = toGo;
          const TimeType target = getNextMSecPerMove(p2);
-         if (target < msecMinimal) {
+         if (panic) {
+            ++panicMoves;
+            if (firstPanic < 0) firstPanic = ownMoves + 1;
+         }
+         else if (target < msecMinimal) {
             ++shortMoves;
             if (firstShort < 0) firstShort = ownMoves + 1;
          }
@@ -284,11 +303,12 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
             case SP_vary:   spent = static_cast<TimeType>(static_cast<float>(target) * varyFactor(rng)); break;
          }
          spent = std::max(std::min(spent, maxTime), msecMinimalSearch);
+         if (panic) spent = 0; // instant move, as the search driver does
          std::ostringstream row;
          row << std::setw(4) << ownMoves + 1 << "  " << std::setw(5) << (toGo > 0 ? std::to_string(toGo) : "-") << "  "
              << std::setw(9) << (tcType == TC_fixed ? std::string("-") : std::to_string(remaining)) << "  " << std::setw(6) << target << "  "
              << std::setw(6) << maxTime << "  " << std::setw(6) << spent;
-         Logging::LogIt(Logging::logGUI) << row.str();
+         Logging::LogIt(Logging::logInfo) << row.str();
          remaining  -= spent + guiLag;
          lastThinkMs = spent; // as the search driver does, so that the lag is measured on the next move
          totalSpent += spent;
@@ -312,13 +332,14 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
 
    mainData.isPondering = savedPondering;
 
-   Logging::LogIt(Logging::logGUI) << "End of TC simulation: " << (flagged ? "FAILED, clock ran out" : "success") << " after " << ownMoves
+   Logging::LogIt(Logging::logInfoPrio) << "End of TC simulation: " << (flagged ? "FAILED, clock ran out" : "success") << " after " << ownMoves
                                    << " engine moves, " << totalSpent << " ms spent"
                                    << (tcType == TC_fixed ? std::string("") : ", lowest remaining " + std::to_string(minRemaining) + " ms")
                                    << (unsafeMax ? ", hard limit (max) would flag on " + std::to_string(unsafeMax) + " moves" : "")
                                    << (lagEstimate > 0 ? ", measured lag " + std::to_string(lagEstimate) + " ms" : "")
                                    << (shortMoves ? ", " + std::to_string(shortMoves) + " moves under " + std::to_string(msecMinimal) + " ms (from move "
-                                                        + std::to_string(firstShort) + ")" : "");
+                                                        + std::to_string(firstShort) + ")" : "")
+                                   << (panicMoves ? ", " + std::to_string(panicMoves) + " instant panic moves (from move " + std::to_string(firstPanic) + ")" : "");
    return !flagged;
 }
 

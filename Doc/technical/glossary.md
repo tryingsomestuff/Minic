@@ -396,6 +396,7 @@ Details: [time and parallelism](https://github.com/tryingsomestuff/Minic/blob/ma
 | Variability | Heuristic root-score instability state $v$ (reset to 1 per search, multiplied by `1 + depth/100` or 0.98 per depth above 12) giving the time factor $2/(1+e^{1-v})$; not neural variance. |
 | Effective branching factor / EBF | Node-count-derived search growth estimate used to forecast another iteration. |
 | Forecast / soft limit | Stop iterating when `elapsed * 1.2 * EBF` exceeds the adjusted allowance (dynamic clocks only); a prediction, not a measured future duration. |
+| Panic move | Instant move without search (TT move or best ordered move) when the clock is below twice the measured short-search cost plus lag. |
 | Measured lag | Clock time charged outside the search, deduced from consecutive engine clocks; it raises the minimum margin above `MinMoveOverHead`. |
 | Hard limit | `timeCheck()` raises the stop flag once elapsed time exceeds the adjusted allowance, aborting the unfinished iteration. |
 | Pondering correction | Factor 1.5 applied to repeating, moves-to-go and sudden-death allocations when the main worker's `isPondering` flag is still set from the previous search, otherwise 1. |
