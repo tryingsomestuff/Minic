@@ -27,13 +27,22 @@ void init();
 
 enum TCType { TC_suddendeath, TC_repeating, TC_movestogo, TC_fixed };
 
+// How much of the allocation the simulated engine actually spends on each move, mimicking Searcher::getCurrentMoveMs()
+// (always capped by maxTime and floored at the 20 ms minimum)
+enum SpendPolicy { SP_target, // exactly the target time
+                   SP_max,    // the hard limit on every move (worst case)
+                   SP_burst,  // iteration emergency every tenth move: min(3 * target, remaining / 5)
+                   SP_vary }; // target times a random factor in [0.5, 2] (variability)
+
 // Replays the allocation of getNextMSecPerMove() over a random game where the engine plays White.
 // TC_suddendeath : one clock of initialTime (+ increment)
 // TC_repeating   : XBoard "level movesInTC ..." control, initialTime added every movesInTC moves (+ increment)
 // TC_movestogo   : the same control expressed as UCI "wtime/movestogo"
 // TC_fixed       : fixed time per move (UCI "movetime", XBoard "st"), initialTime per move
+// The game stops after maxEngineMoves engine moves, at the end of the random game, or at move 300.
 // Returns false if the engine clock runs out.
 [[nodiscard]] bool simulate(const TCType tcType, const TimeType initialTime, const TimeType increment = -1, const int movesInTC = -1,
-                            const TimeType guiLag = 0, const bool pondering = false);
+                            const TimeType guiLag = 0, const bool pondering = false, const SpendPolicy spend = SP_target,
+                            const int maxEngineMoves = 300);
 
 } // namespace TimeMan

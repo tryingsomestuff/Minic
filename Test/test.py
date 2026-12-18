@@ -80,6 +80,18 @@ def run_program(input, *args):
            "stderr": "",
         }, 
         id="time_test"),
+    # time management safety: the simulated clock must never run out (random games, see Tools/timeman/tc_sweep.py)
+    *[pytest.param(b"", ["-timeTest", *args.split(), "-NNUEFile", "none"], {"returncode": 0, "stdout": "", "stderr": ""}, id=tid)
+      for tid, args in [
+         ("time_sudden_inc_test",      "60000 600 -1 0"),
+         ("time_sudden_noinc_test",    "60000 0 -1 0 auto 0 target 100"),
+         ("time_burst_test",           "180000 2000 -1 0 auto 0 burst"),
+         ("time_xboard_burst_test",    "300000 0 40 0 xboard 0 burst"),
+         ("time_movestogo_vary_test",  "900000 0 40 0 uci 0 vary"),
+         ("time_fixed_test",           "1000 0 -1 0 fixed"),
+         ("time_ponder_test",          "15000 100 -1 0 auto 1"),
+         ("time_lag_test",             "60000 500 -1 100 auto 0 vary 300 -moveOverHead 150"),
+      ]],
     pytest.param(
         b"", 
         ["-qsearch", "start"], 

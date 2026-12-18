@@ -682,14 +682,13 @@ ms. These categories are selected, not multiplied.
 ## Simulating a time control (`-timeTest`)
 
 `-timeTest` replays the allocation of `getNextMSecPerMove()` over a random
-game (`TimeMan::simulate()`), without searching. The engine plays White and
-spends exactly its target time on each move; Black's random moves cost nothing
-to the engine clock. The clock receives the increment after each engine move
-and, for repeating controls, the whole control again every `movesInTC` engine
-moves.
+game (`TimeMan::simulate()`), without searching. The engine plays White;
+Black's random moves cost nothing to the engine clock. The clock receives the
+increment after each engine move and, for repeating controls, the whole
+control again every `movesInTC` engine moves.
 
 ```text
--timeTest [initial ms=50000] [increment ms=0] [moves in TC=-1] [GUI lag ms=0] [mode=auto] [ponder=0]
+-timeTest [initial ms=50000] [increment ms=0] [moves in TC=-1] [GUI lag ms=0] [mode=auto] [ponder=0] [spend=target] [max engine moves=300]
 ```
 
 | Mode | Simulated control | Allocation branch |
@@ -699,43 +698,92 @@ moves.
 | `uci`, moves in TC > 0 | The same control as UCI `wtime`/`movestogo` | Moves to go |
 | `fixed` | `initial` ms per move, UCI `movetime` or XBoard `st` | Fixed move time |
 
+The spend policy says how much of the allocation the simulated search really
+uses, mimicking `Searcher::getCurrentMoveMs()`: every value is capped by the
+hard limit `maxTime` and floored at 20 ms.
+
+| Spend | Time used on each move |
+|---|---|
+| `target` | The allocation. |
+| `max` | The hard limit on every move (worst case). |
+| `burst` | An iteration emergency every tenth move: `min(3 * target, clock / 5)`. |
+| `vary` | The allocation times a random factor in [0.5, 2], like the variability factor. |
+
 `ponder=1` sets the main worker's `isPondering` flag, so the 1.5 pondering
 correction is applied; ponder hits are not simulated, so no time is gained
 back. The GUI lag is subtracted from the clock after each move;
 `MinMoveOverHead` (`-moveOverHead <ms>`) sets the minimum margin as in play.
+The game ends after the given number of engine moves, at the end of the random
+game, or at move 300; random games are usually much longer than real ones.
 
 Each engine move prints the moves until the next control, the remaining clock,
-the target time and the hard limit `maxTime`. The summary reports the engine
-moves played (up to move 300), the total time spent, the lowest remaining
+the target time, the hard limit `maxTime` and the time spent. The summary
+reports the engine moves played, the total time spent, the lowest remaining
 clock, and how many moves would flag if the hard limit were fully used
 (including GUI lag). The command exits with status 1 when the clock runs out,
-so a scripted or pytest run (`time_test`) detects it.
-
-Examples:
+so a script or a pytest case detects it.
 
 ```sh
 minic -timeTest 60000 500           # 1 min + 0.5 s sudden death
 minic -timeTest 300000 0 40         # XBoard: 40 moves in 5 min, repeating
 minic -timeTest 300000 0 40 0 uci   # same control, UCI movestogo
 minic -timeTest 1000 0 -1 0 fixed   # 1 s per move
-minic -timeTest 60000 500 -1 100                     # 100 ms GUI lag, default 50 ms margin: flags
-minic -timeTest 60000 500 -1 100 -moveOverHead 150   # margin above the lag: holds
+minic -timeTest 180000 2000 -1 0 auto 0 burst        # 3 + 2 with emergencies
+minic -timeTest 60000 500 -1 100 -moveOverHead 150   # GUI lag covered by the margin
 ```
 
-Two properties are visible this way. Without increment, a very long
-sudden-death game eventually flags: once the clock is below the risky horizon
-times the 20 ms floor, every move costs at least 20 ms. And a GUI lag larger
-than `MinMoveOverHead` is not covered by the margin: the clock drains faster
-than planned and the hard limit itself can exceed the remaining time. The
-margin only protects each move; it cannot make a very short control survive a
-large lag (`-timeTest 5000 0 -1 300` flags whatever the margin).
+### Exploring with `Tools/timeman/tc_sweep.py`
+
+The script runs many random games per scenario in parallel (with
+`-NNUEFile none`, as no evaluation is needed), aggregates them (median, min,
+max) and draws figures. Time controls are written `60+0.6` (sudden death, in
+seconds), `40/900` or `40/900+1` (repeating) and `fixed:1000` (ms per move).
+
+| Command | Output |
+|---|---|
+| `run TC... [--mode uci] [--lag] [--overhead] [--spend] [--ponder] [--games] [--moves]` | Statistics table, one PNG per TC (clock, time per move with target and hard limit, share of the clock spent per move, control boundaries and flags) and a comparison PNG. |
+| `sweep` | Safety and efficiency grid over common TCs (15+0.1 to 40/7200+30), GUI lags and spend policies: CSV and bar chart of flagged games and clock left at move 40. |
+| `overhead TC --lag MS` | Smallest `MinMoveOverHead` that never flags. |
+| `consistency` | XBoard `level` and UCI `movestogo` allocations are identical, fixed time is exact, and the 20 ms risky-increment switch. |
+
+The statistics are: flagged games, moves where the hard limit would flag,
+lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
+time), clock left when a repeating control ends, and the largest ratio
+between two consecutive targets. The pytest `time_*` cases run a few of these
+scenarios and only check that the clock never runs out.
+
+### What the simulation shows
+
+- **Increment controls are front-loaded.** With a horizon of 16 moves, the base
+  time is mostly spent in the first 40 to 50 moves (about 5% left at move 40
+  for 60+0.6, 180+2 or 600+5); the engine then plays on the increment, using
+  about 90% of its clock on each move.
+- **Repeating controls** end each control with about the dynamic margin left
+  (for example 233 ms for 40/900), as intended.
+- **Without increment**, sudden death keeps about 25% of the clock at move 40
+  and 12% at move 60, but a game longer than about 150 moves eventually flags:
+  the allocation decays geometrically with the 28-move risky horizon, then the
+  20 ms floor drains the rest. Games of a realistic length never flag.
+- **GUI lag needs `MinMoveOverHead` >= lag.** With a 100 ms lag, 60+0.6,
+  180+2 and 600+5 flag in 90 to 100% of the games with the default 50 ms
+  margin, and never with a 100 ms margin. No margin helps when the lag eats the
+  whole increment: 15+0.1 with a 100 ms lag flags anyway.
+- **The risky-increment switch is abrupt.** For a 10 s base, an increment of
+  19 ms gives 353 ms on the first move and keeps 29% of the clock at move 40;
+  20 ms gives 636 ms and only 4% at move 40.
+- **Repeating controls count one increment too many.** The repeating and
+  moves-to-go formulas add `k * increment` for the `k` moves left in the
+  control, although the increment of a move is only received after it. On the
+  last move of a control the target can exceed the clock; the hard limit
+  (`clock - margin`), applied by `getCurrentMoveMs()`, prevents the flag.
 
 ## Measuring a timing change
 
 Use both fixed-node/fixed-depth searches and real time controls. The former
 isolate tree changes; the latter expose overhead, emergencies, instability and
 SMP timing. Compare actual move times, overruns, completed depths and
-historical-score availability, not just nodes per second. `-timeTest`
-(`TimeMan::simulate()`, above) replays an allocation sequence with random moves
-to check that a control never runs out of clock. A timing repair can be Elo-neutral while correcting
+historical-score availability, not just nodes per second. `-timeTest` and
+`Tools/timeman/tc_sweep.py` (above) replay allocation sequences with random
+moves to check that a control never runs out of clock and to compare
+allocation profiles. A timing repair can be Elo-neutral while correcting
 the signal it uses; only controlled matches establish its strength effect.

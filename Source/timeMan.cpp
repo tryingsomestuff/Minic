@@ -161,9 +161,11 @@ TimeType getNextMSecPerMove(const Position& p) {
    return targetTime;
 }
 
-bool simulate(const TCType tcType, const TimeType initialTime, const TimeType increment, const int movesInTC, const TimeType guiLag, const bool pondering){
+bool simulate(const TCType tcType, const TimeType initialTime, const TimeType increment, const int movesInTC, const TimeType guiLag, const bool pondering,
+              const SpendPolicy spend, const int maxEngineMoves){
 
-   static const array1d<std::string, 4> modeNames = {"sudden death", "repeating control (XBoard level)", "moves to go (UCI)", "fixed time per move"};
+   static const array1d<std::string, 4> modeNames  = {"sudden death", "repeating control (XBoard level)", "moves to go (UCI)", "fixed time per move"};
+   static const array1d<std::string, 4> spendNames = {"target", "max", "burst", "vary"};
    const bool withControls = tcType == TC_repeating || tcType == TC_movestogo;
    if (initialTime <= 0 || (withControls && movesInTC <= 0)) {
       Logging::LogIt(Logging::logError) << "Bad TC simulation parameters (initial time must be > 0, moves in TC must be > 0 for repeating controls)";
@@ -189,8 +191,12 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    Logging::LogIt(Logging::logGUI) << "TC simulation: " << modeNames[tcType] << ", time " << initialTime << " ms"
                                    << (withControls ? ", " + std::to_string(movesInTC) + " moves per control" : "")
                                    << ", increment " << std::max(increment, static_cast<TimeType>(0)) << " ms, GUI lag " << guiLag << " ms"
-                                   << ", move overhead " << DynamicConfig::moveOverHead << " ms" << (pondering ? ", pondering correction" : "");
-   Logging::LogIt(Logging::logGUI) << "move  to-go  remaining  target     max";
+                                   << ", move overhead " << DynamicConfig::moveOverHead << " ms" << (pondering ? ", pondering correction" : "")
+                                   << ", spend " << spendNames[spend];
+   Logging::LogIt(Logging::logGUI) << "move  to-go  remaining  target     max   spent";
+
+   std::mt19937                          rng(std::random_device{}());
+   std::uniform_real_distribution<float> varyFactor(0.5f, 2.f);
 
    RootPosition p{std::string(startPosition)};
    Position p2 = p;
@@ -207,7 +213,7 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
    int      unsafeMax    = 0;
    bool     flagged      = false;
 
-   while (p2.moves < 300) {
+   while (p2.moves < 300 && ownMoves < maxEngineMoves) {
       // the engine plays White, Black moves cost nothing to the engine clock
       if (p2.c == Co_White) {
          const int toGo = withControls ? movesInTC - ownMoves % movesInTC : -1;
@@ -216,13 +222,25 @@ bool simulate(const TCType tcType, const TimeType initialTime, const TimeType in
          const TimeType target = getNextMSecPerMove(p2);
          // using the hard limit must not flag either
          if (tcType != TC_fixed && maxTime + guiLag > remaining) ++unsafeMax;
+         // what the search would really use, as Searcher::getCurrentMoveMs(): adjusted, capped by maxTime, at least 20 ms
+         TimeType spent = target;
+         switch (spend) {
+            case SP_target: break;
+            case SP_max:    spent = maxTime; break;
+            case SP_burst:
+               if (ownMoves % 10 == 9 && tcType != TC_fixed)
+                  spent = std::min(remaining / MoveDifficultyUtil::maxStealDivisor, target * MoveDifficultyUtil::emergencyFactorIID);
+               break;
+            case SP_vary:   spent = static_cast<TimeType>(static_cast<float>(target) * varyFactor(rng)); break;
+         }
+         spent = std::max(std::min(spent, maxTime), msecMinimal);
          std::ostringstream row;
          row << std::setw(4) << ownMoves + 1 << "  " << std::setw(5) << (toGo > 0 ? std::to_string(toGo) : "-") << "  "
              << std::setw(9) << (tcType == TC_fixed ? std::string("-") : std::to_string(remaining)) << "  " << std::setw(6) << target << "  "
-             << std::setw(6) << maxTime;
+             << std::setw(6) << maxTime << "  " << std::setw(6) << spent;
          Logging::LogIt(Logging::logGUI) << row.str();
-         remaining  -= target + guiLag;
-         totalSpent += target;
+         remaining  -= spent + guiLag;
+         totalSpent += spent;
          ++ownMoves;
          if (tcType != TC_fixed) {
             if (remaining < 0) {

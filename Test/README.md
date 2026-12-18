@@ -84,6 +84,27 @@ initial time of 1,000 ms for 20 moves per control, no increment and no GUI
 lag. The simulation exits with a non-zero status, failing the test, if the
 engine clock runs out.
 
+### `time_*` safety cases
+
+**Engine arguments:** `-timeTest <scenario> -NNUEFile none`
+
+Each case simulates one time control over a random game and fails if the
+engine clock runs out. The scenarios are chosen to never flag on 20 random
+games each:
+
+| Case | Scenario |
+|---|---|
+| `time_sudden_inc_test` | 60 s + 0.6 s sudden death. |
+| `time_sudden_noinc_test` | 60 s sudden death without increment, 100 engine moves. |
+| `time_burst_test` | 180 s + 2 s with an iteration emergency every tenth move. |
+| `time_xboard_burst_test` | XBoard 40 moves in 300 s with emergencies. |
+| `time_movestogo_vary_test` | UCI movestogo 40 moves in 900 s with a random time factor. |
+| `time_fixed_test` | Fixed 1 s per move. |
+| `time_ponder_test` | 15 s + 0.1 s with the pondering correction. |
+| `time_lag_test` | 60 s + 0.5 s, 100 ms GUI lag, 150 ms `MinMoveOverHead`, random time factor. |
+
+`Tools/timeman/tc_sweep.py` explores and plots many more scenarios.
+
 ### `qsearch_test`
 
 **Engine arguments:** `-qsearch start`

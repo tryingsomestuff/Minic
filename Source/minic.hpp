@@ -127,7 +127,7 @@ R"(
  * -perft_test_long : run a long perf test
  * -see_test : run a SEE test (most positions taken from Vajolet by Marco Belli a.k.a elcabesa)
  * -evalSpeed [filename] : run an evaluation performance test
- * -timeTest [initial=50000] [incr=0] [moveInTC=-1] [guiLag=0] [mode=auto|xboard|uci|fixed] [ponder=0] : run a TC simulation
+ * -timeTest [initial=50000] [incr=0] [moveInTC=-1] [guiLag=0] [mode=auto|xboard|uci|fixed] [ponder=0] [spend=target|max|burst|vary] [maxMoves=300] : run a TC simulation
  * bench [depth=16] : used for OpenBench output
  Next commands needs at least a position
  * -qsearch [pos]: run a qsearch
