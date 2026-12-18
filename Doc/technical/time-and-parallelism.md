@@ -283,8 +283,8 @@ measured from the clocks (see protocol inputs), which also contains the
 protocol processing, so the threshold is about 10 ms with a local GUI and one
 thread, more with many threads or a slow GUI. Both estimates are reset by a
 new game. An instant move costs only the lag, so the clock stops draining
-except through the lag: without lag, a game without increment no longer
-flags, while a lag larger than the remaining clock cannot be avoided.
+except through the lag: without lag, a game without increment does not
+flag, while a lag larger than the remaining clock cannot be avoided.
 
 ## Adjusting time during search
 
@@ -859,29 +859,27 @@ scenarios and only check that the clock never runs out.
   and 12% at move 60. The allocation decays geometrically with the 28-move
   risky horizon: it falls under 20 ms (the `moves <20ms` statistic) around
   engine move 48 at 3+0, 93 at 15+0 and 131 at 60+0, where the engine keeps
-  searching with a few milliseconds. Panic moves (the `panic moves`
-  statistic) only start around move 170 to 250, and without lag these
-  controls no longer flag (77 to 87% of the random games flagged before).
-  Before `msecMinimalSearch`, any allocation under 20 ms played a random move,
-  from about 610 ms left until the end of the game.
-- **The lag reserve delays the flag without increment.** Each move costs its
-  allocation plus the lag; once the lag is reserved, the median flag in the
-  random games moves from engine move 33 to 42 at 3+0 with a 50 ms lag, from
-  70 to 88 at 15+0, and from 107 to 126 at 60+0; 60+0 with a 20 ms lag no
-  longer flags within 150 moves. A long enough game without increment still
+  searching with a few milliseconds (`msecMinimalSearch`). Panic moves (the
+  `panic moves` statistic) only start around move 170 to 250, and without lag
+  these controls do not flag.
+- **With lag and without increment, the flag is delayed, not avoided.** Each
+  move costs its allocation plus the lag, and the lag reserve `R` keeps clock
+  for it. In the random games, the median flag is around engine move 42 at
+  3+0 with a 50 ms lag, 88 at 15+0 and 126 at 60+0; 60+0 with a 20 ms lag
+  does not flag within 150 moves. A long enough game without increment still
   flags: the lag of every move has to be paid from a clock that is never
   refilled.
 - **The margin must cover the GUI lag**, which is why the lag is measured
   (see protocol inputs). With a 100 ms lag and the default 50 ms
-  `MinMoveOverHead`, 60+0.6, 180+2 and 600+5 flagged in 90 to 100% of the
-  games before the measure, and never flag with it. No margin helps when the
-  lag eats the whole increment: 15+0.1 with a 100 ms lag flags anyway.
+  `MinMoveOverHead`, 60+0.6, 180+2 and 600+5 do not flag because the margin
+  follows `1.5 * lagEstimate`. No margin helps when the lag eats the whole
+  increment: 15+0.1 with a 100 ms lag flags anyway.
 - **The risky-increment switch is continuous.** For a 10 s base, increments of
   19, 20, 21, 30 and 50 ms give 353, 353, 362, 463 and 663 ms on the first
-  move; before the blend, 20 ms jumped to 636 ms.
+  move.
 - **The last move of a repeating control** stays within the clock (for
-  40/7200+30, 210 s for 212 s left); counting one increment too many used to
-  target more than the clock, only the hard limit avoided the flag.
+  40/7200+30, 210 s for 212 s left), because only the `k-1` increments
+  received before the control ends are counted.
 
 ## Measuring a timing change
 

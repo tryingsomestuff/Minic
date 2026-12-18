@@ -120,7 +120,7 @@ coefficient it needs, `ownThreatCoeff`, is also commented out in both
 **Enable.** Uncomment the coefficient declaration and definition
 (`{ {0, 0}, {256, 256}, {64, 64}, {0, 0}, {0, 0}, {2, 2}, "ownThreat" }`) and
 the block, then rebuild. **Caveat:** the block tests `evalScore`, while the
-neighbouring active heuristics now use `pruningEval`, the eval with correction
+neighbouring active heuristics use `pruningEval`, the eval with correction
 history applied. Bring it in line before testing. It also shares the
 `sid_threatsPruning` counter with the active threat pruning.
 
@@ -811,8 +811,9 @@ surrounding code changed after them. A sound procedure, also described in
    search statistics) or add one.
 3. **Correctness first.** Build, run `pytest -q -s Test/test.py` (perft, SEE,
    eval, KPK, UCI smoke tests) after `make dist`. For anything touching
-   indices, run a debug or sanitizer build (`Tools/build/dosanitize`). The LMP
-   index above was an example of a latent out-of-bounds access, now clamped.
+   indices, run a debug or sanitizer build (`Tools/build/dosanitize`): a
+   re-enabled producer can shift an index, as `depthCorrection` does for the
+   LMP table above.
 4. **Fixed-node comparison.** Compare `bench` node counts and fixed-node
    matches. This isolates the effect on search shape from speed effects.
 5. **Timed matches.** Only then play time-controlled games (short and longer
