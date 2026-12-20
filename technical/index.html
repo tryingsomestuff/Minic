@@ -5910,7 +5910,7 @@ does not tell how much time is left, so it does not set the flag.</p>
 <tbody>
 <tr>
 <td><code>getNextMSecPerMove()</code>, repeating control</td>
-<td>Divide the remaining clock (dynamic) rather than the nominal control (static; only reached by <code>-timeTest</code> simulations of repeating controls).</td>
+<td>Required: the formula divides the remaining clock until the next control. Without it the engine reports a fatal "bad timing configuration" error (no protocol path leaves it unset since XBoard <code>level</code> gives the whole control as remaining clock).</td>
 </tr>
 <tr>
 <td><code>getNextMSecPerMove()</code>, UCI moves-to-go and sudden death</td>
@@ -5952,7 +5952,7 @@ rejected with a warning and leave the previous value in place.</p>
 </tr>
 <tr>
 <td>Repeating control (<code>nbMoveInTC &gt; 0</code>, XBoard <code>level</code> with moves)</td>
-<td>Dynamic (normal case, <code>isDynamic</code> set by <code>level</code>/<code>time</code>): <code>(remaining + k*inc - margin) / k</code> with <code>k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)</code> moves until the next control. Static (<code>-timeTest</code> simulation only): <code>(msecInTC + nbMoveInTC*inc - moveOverHead) / nbMoveInTC</code>.</td>
+<td><code>(remaining + k*inc - margin) / k</code> with <code>k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)</code> moves until the next control. Requires <code>isDynamic</code>.</td>
 </tr>
 <tr>
 <td>UCI moves-to-go (<code>moveToGo &gt; 0</code>)</td>
@@ -6438,13 +6438,78 @@ maxTime = min(59400, 7*4162) = 29134
 Historical moobing doubles it to 8324; an iteration emergency triples it, but
 the remaining-clock/5 cap yields 12000. A forced move gives <code>4162 &gt;&gt; 4 = 260</code>
 ms. These categories are selected, not multiplied.</p>
+<h2 id="chapter-time-and-parallelism-simulating-a-time-control-timetest">Simulating a time control (<code>-timeTest</code>)</h2>
+<p><code>-timeTest</code> replays the allocation of <code>getNextMSecPerMove()</code> over a random
+game (<code>TimeMan::simulate()</code>), without searching. The engine plays White and
+spends exactly its target time on each move; Black's random moves cost nothing
+to the engine clock. The clock receives the increment after each engine move
+and, for repeating controls, the whole control again every <code>movesInTC</code> engine
+moves.</p>
+<pre><code class="language-text">-timeTest [initial ms=50000] [increment ms=0] [moves in TC=-1] [GUI lag ms=0] [mode=auto] [ponder=0]
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Simulated control</th>
+<th>Allocation branch</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>auto</code> or <code>xboard</code>, moves in TC &lt;= 0</td>
+<td>Sudden death, UCI <code>wtime</code>/<code>winc</code> or XBoard <code>level 0 ...</code></td>
+<td>Sudden death</td>
+</tr>
+<tr>
+<td><code>auto</code> or <code>xboard</code>, moves in TC &gt; 0</td>
+<td>XBoard <code>level N ...</code> (remaining clock updated as by <code>time</code>)</td>
+<td>Repeating control</td>
+</tr>
+<tr>
+<td><code>uci</code>, moves in TC &gt; 0</td>
+<td>The same control as UCI <code>wtime</code>/<code>movestogo</code></td>
+<td>Moves to go</td>
+</tr>
+<tr>
+<td><code>fixed</code></td>
+<td><code>initial</code> ms per move, UCI <code>movetime</code> or XBoard <code>st</code></td>
+<td>Fixed move time</td>
+</tr>
+</tbody>
+</table>
+<p><code>ponder=1</code> sets the main worker's <code>isPondering</code> flag, so the 1.5 pondering
+correction is applied; ponder hits are not simulated, so no time is gained
+back. The GUI lag is subtracted from the clock after each move;
+<code>MinMoveOverHead</code> (<code>-moveOverHead &lt;ms&gt;</code>) sets the minimum margin as in play.</p>
+<p>Each engine move prints the moves until the next control, the remaining clock,
+the target time and the hard limit <code>maxTime</code>. The summary reports the engine
+moves played (up to move 300), the total time spent, the lowest remaining
+clock, and how many moves would flag if the hard limit were fully used
+(including GUI lag). The command exits with status 1 when the clock runs out,
+so a scripted or pytest run (<code>time_test</code>) detects it.</p>
+<p>Examples:</p>
+<pre><code class="language-sh">minic -timeTest 60000 500           # 1 min + 0.5 s sudden death
+minic -timeTest 300000 0 40         # XBoard: 40 moves in 5 min, repeating
+minic -timeTest 300000 0 40 0 uci   # same control, UCI movestogo
+minic -timeTest 1000 0 -1 0 fixed   # 1 s per move
+minic -timeTest 60000 500 -1 100                     # 100 ms GUI lag, default 50 ms margin: flags
+minic -timeTest 60000 500 -1 100 -moveOverHead 150   # margin above the lag: holds
+</code></pre>
+<p>Two properties are visible this way. Without increment, a very long
+sudden-death game eventually flags: once the clock is below the risky horizon
+times the 20 ms floor, every move costs at least 20 ms. And a GUI lag larger
+than <code>MinMoveOverHead</code> is not covered by the margin: the clock drains faster
+than planned and the hard limit itself can exceed the remaining time. The
+margin only protects each move; it cannot make a very short control survive a
+large lag (<code>-timeTest 5000 0 -1 300</code> flags whatever the margin).</p>
 <h2 id="chapter-time-and-parallelism-measuring-a-timing-change">Measuring a timing change</h2>
 <p>Use both fixed-node/fixed-depth searches and real time controls. The former
 isolate tree changes; the latter expose overhead, emergencies, instability and
 SMP timing. Compare actual move times, overruns, completed depths and
-historical-score availability, not just nodes per second. <code>TimeMan::simulate()</code>
-can replay an allocation sequence with random moves to check that a control
-never runs out of clock. A timing repair can be Elo-neutral while correcting
+historical-score availability, not just nodes per second. <code>-timeTest</code>
+(<code>TimeMan::simulate()</code>, above) replays an allocation sequence with random moves
+to check that a control never runs out of clock. A timing repair can be Elo-neutral while correcting
 the signal it uses; only controlled matches establish its strength effect.</p>
 </article>
 <article id="chapter-disabled-features">
@@ -7829,8 +7894,8 @@ in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/cli.cpp"
 </tr>
 <tr>
 <td><code>-timeTest</code></td>
-<td><code>[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0]</code></td>
-<td>Simulate time allocation over a game.</td>
+<td><code>[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0] [mode=auto\|xboard\|uci\|fixed] [ponder=0]</code></td>
+<td>Simulate time allocation over a game for every control type; exits with status 1 if the clock runs out (see <a href="#chapter-time-and-parallelism-simulating-a-time-control--timetest">simulating a time control</a>).</td>
 </tr>
 <tr>
 <td><code>-selfplay</code></td>
