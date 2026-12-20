@@ -349,6 +349,10 @@ void xboard() {
             Logging::LogIt(Logging::logInfo) << "Xboard does not know this command \"" << COM::command << "\"";
       } // readline
 
+      // a command that stopped the running search (exit, usermove, go, ...) must see it ended
+      // before deciding what to launch next; mutexGUI is released here, the search needs it to end
+      if (ThreadPool::instance().main().searching() && ThreadPool::instance().main().stopFlag) { COM::waitSearchEnd(); }
+
       Logging::LogIt(Logging::logInfo) << "XBoard: mode  (after command)" << static_cast<int>(mode);
       Logging::LogIt(Logging::logInfo) << "XBoard: stm   (after command)" << static_cast<int>(stm);
       Logging::LogIt(Logging::logInfo) << "XBoard: state (after command)" << static_cast<int>(COM::state);

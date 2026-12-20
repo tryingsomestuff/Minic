@@ -232,7 +232,12 @@ bool receiveMoves(Move move, Move ponderMove) {
    
    // in searching only mode we have to return a move to GUI
    // but uci protocol also expect a bestMove when pondering or analysing to wake up the GUI
-   if (state == st_searching || state == st_pondering || state == st_analyzing) {
+   // an xboard analysis never plays: the GUI ended it (exit, usermove, undo, ...) and owns the position
+   if (protocol == p_xboard && state == st_analyzing) {
+      Logging::LogIt(Logging::logInfo) << "end of xboard analysis, no move sent";
+      ret = false;
+   }
+   else if (state == st_searching || state == st_pondering || state == st_analyzing) {
       const std::string tag = Logging::ct == Logging::CT_uci ? "bestmove" : "move";
       Logging::LogIt(Logging::logInfo) << "sending move to GUI " << ToString(move);
       if (move == INVALIDMOVE) {

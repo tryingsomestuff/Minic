@@ -226,6 +226,16 @@ side-to-move bookkeeping, opponent moves and engine moves. `receiveOppMove()`
 (for `usermove`) and `moveApplied()` (after the engine's own move) append the
 played positions to `GameInfo`.
 
+An XBoard analysis never plays a move. When the GUI ends it (`exit`,
+`usermove`, `undo`, `setboard`...), `receiveMoves()` sends nothing and leaves
+`COM::position` to the GUI's command, and `moveApplied()` is not called, so the
+mode is kept and analysis restarts after a `usermove`. Stopping is
+asynchronous (`COM::stop()` only raises the stop flags), so after each command
+the XBoard loop waits for a stopped search to end (`COM::waitSearchEnd()`,
+with `mutexGUI` released) before deciding to launch a search or an analysis;
+otherwise a `go` right after `exit` would find the old search still running
+and launch nothing.
+
 Undo/remove uses `replay()`: reconstruct the remaining move sequence from the
 initial position and retain scores only in the retained prefix. `setboard`
 and `new` reset history rather than inventing moves preceding the supplied

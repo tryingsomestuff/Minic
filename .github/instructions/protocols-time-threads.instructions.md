@@ -13,6 +13,7 @@ References: [architecture.md](../../Doc/technical/architecture.md), [time-and-pa
 - Even with `Threads = 1`, the protocol thread is separate from the main search worker (searcher 0), and the protocol loop keeps reading commands during a search.
 - UCI `position` rebuilds a temporary `GameInfo` and `replace()` keeps scores only along the unchanged prefix. XBoard is stateful (`receiveOppMove()`, `moveApplied()`, and `replay()` on undo). `new` turns Chess960 off.
 - `COM::receiveMoves()` also applies the engine move to `COM::position` under UCI. The next `position` command is authoritative.
+- An XBoard analysis never sends or applies a move when it ends, and the XBoard loop waits (`COM::waitSearchEnd()`, outside `mutexGUI`) for a stopped search before launching the next one. `COM::stop()` alone is asynchronous. Never wait for a search while holding `mutexGUI`: `receiveMoves()` needs it to finish.
 - Not every `searchDriver()` call is the live game. Keep auxiliary searches (selfplay, tools) out of the game-score history.
 
 ## Runtime options

@@ -528,8 +528,8 @@ pvsout:
          if (!subSearch) TimeMan::lastThinkMs = getTimeDiff(startTime);
          // send move and ponder move to GUI
          const bool success = COM::receiveMoves(_data.best, _data.pv.size() > 1 && !(Skill::enabled() && !DynamicConfig::nodesBasedLevel) ? _data.pv[1] : INVALIDMOVE);
-         if ( COM::protocol == COM::p_xboard){
-            // update position state and history (this is only a xboard need)
+         if (COM::protocol == COM::p_xboard && !getData().isAnalysis) {
+            // update position state and history (this is only a xboard need, an analysis plays no move)
             XBoard::moveApplied(success, _data.best);
          }
       }

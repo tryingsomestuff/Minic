@@ -68,6 +68,15 @@ Sends `uci`, `isready`, `go depth 10`, `wait`, and `quit` on standard input.
 Exercises UCI initialization, readiness, a search from the starting position,
 waiting for completion, and shutdown.
 
+### `xboard_analysis_exit_test`, `xboard_analysis_usermove_test`
+
+**Engine arguments:** `-xboard`
+
+Start an analysis, end it with `exit` (after a `usermove e2e4` for the second
+case), then send `go` and `wait`. The engine must print exactly one `move`, for
+White in the first case and Black in the second, and no `Bad move`: ending an
+XBoard analysis plays no move, and `go` searches once the analysis has stopped.
+
 ### `spsa_test`
 
 **Engine arguments:** `-spsa`

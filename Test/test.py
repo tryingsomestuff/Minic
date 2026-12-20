@@ -148,3 +148,18 @@ def test_program(input, args, want):
     print(got["stdout"].decode('utf-8'))
     #print(got["stderr"].decode('utf-8'))
     assert got["returncode"] == want["returncode"]
+
+# XBoard analysis ended by the GUI: the engine must not play the analysis move, and a "go"
+# sent right after must search the GUI position (one move, for the expected side).
+@pytest.mark.parametrize("input,ranks", [
+    pytest.param(b"xboard\nprotover 2\nnew\nforce\nsd 6\nanalyze\nexit\ngo\nwait\nquit\n", "12", id="xboard_analysis_exit_test"),
+    pytest.param(b"xboard\nprotover 2\nnew\nforce\nsd 6\nanalyze\nusermove e2e4\nexit\ngo\nwait\nquit\n", "78", id="xboard_analysis_usermove_test"),
+])
+def test_xboard_analysis(input, ranks):
+    completed_process = run_program(input, ["-xboard"])
+    out = completed_process.stdout.decode('utf-8')
+    print(out)
+    moves = [l.split()[1] for l in out.splitlines() if l.startswith("move ")]
+    assert completed_process.returncode == 0
+    assert "Bad move" not in out
+    assert len(moves) == 1 and moves[0][1] in ranks
