@@ -4275,9 +4275,11 @@ string (base version, short revision identifier and an optional <code>-dirty</co
 The file comes from the <code>NNUEFile</code> option (<code>none</code> or empty selects the HCE, and
 <code>embedded</code> selects a network compiled into the binary when the build provides one).
 Expected file sizes are 151049100 bytes
-without the optional head and 151049300 with it. A head-disabled build accepts
-either and ignores the trailing head; a head-enabled build expects the larger
-format. Filesystem-disabled builds omit the disk file-size check.</p>
+without the optional head and 151049300 with it. Both sizes are accepted with
+or without the head gate. A head-disabled build ignores the trailing head; a
+head-enabled build reads it when present, and otherwise uses a zero head
+(log-variance 0, so variance 1, the same value as without the gate).
+Filesystem-disabled builds omit the disk file-size check.</p>
 <p>The on-disk parameters are floats, quantized during loading. The large input
 matrices account for most of the file size; the inference representation is
 smaller. This is Minic's format, not a generic Stockfish NNUE file.</p>
@@ -5729,15 +5731,17 @@ for (auto &amp; l : innerLayer) l.fc1.load_(ws);
 for (auto &amp; l : innerLayer) l.fc2.load_(ws);
 for (auto &amp; l : innerLayer) l.fc3.load_(ws);
 #ifdef WITH_NNUE_UNCERTAINTY
-for (auto &amp; l : innerLayer) l.fc3_uncertainty.load_(ws);
+if (ws.hasMoreData()) { for (auto &amp; l : innerLayer) l.fc3_uncertainty.load_(ws); }
+else                  { for (auto &amp; l : innerLayer) l.fc3_uncertainty.clear_(); } // neutral head
 #endif
 </code></pre>
 <p>The version is <code>0xc0ffee03</code>; byte-size and version checks determine compatibility.
 The Python exporter obtains these four bytes by reinterpreting the hexadecimal
 constant as a big-endian float and storing it as the first float32 of the file
 (so that a little-endian reader sees <code>0xc0ffee03</code>).
-A head-disabled engine accepts the optional tail and ignores it. Enabling the
-head expects that tail and does not supply learned weights for an older file.
+A head-disabled engine accepts the optional tail and ignores it. A head-enabled
+engine reads the tail when present; for an older file without it, it does not
+invent learned weights but uses a zero head (variance 1).
 The Python exporter always writes the head, so its files have the larger size.</p>
 <p>The byte stream uses native numeric representations; it is not a checksummed,
 explicitly endian-neutral container. With <code>WITHOUT_FILESYSTEM</code>, the external
@@ -5754,9 +5758,9 @@ chapter holds the full inventory and caveats:</p>
 <ul>
 <li><strong>Uncertainty head</strong> (<code>//#define WITH_NNUE_UNCERTAINTY</code> in
   <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp">config.hpp</a>),
-  disabled by default. Defining it adds <code>fc3_uncertainty</code> to each bucket and
-  makes the loader require the 151049300-byte format, so head-less nets are
-  rejected. Search does not read the resulting <code>EvalData::uncertainty</code>.</li>
+  disabled by default. Defining it adds <code>fc3_uncertainty</code> to each bucket; the
+  head is read from 151049300-byte nets and set to a neutral zero head
+  (variance 1) for head-less nets. Search does not read the resulting <code>EvalData::uncertainty</code>.</li>
 <li><strong>Row prefetching</strong> (<code>//#define WITH_NNUE_PREFETCH</code>), disabled by default.
   It prefetches the rows that the next incremental update touches.</li>
 <li><strong>Alternative buckets</strong>: the king-square table (up to 7 buckets) and the
@@ -5858,11 +5862,11 @@ parses:</p>
 </tr>
 <tr>
 <td><code>winc</code> / <code>binc</code></td>
-<td>Only the side to move's value is kept, in <code>msecInc</code>; sets <code>isDynamic</code>.</td>
+<td>Only the side to move's value is kept, in <code>msecInc</code>.</td>
 </tr>
 <tr>
 <td><code>movestogo</code></td>
-<td><code>moveToGo</code>; sets <code>isDynamic</code>.</td>
+<td><code>moveToGo</code>.</td>
 </tr>
 <tr>
 <td><code>movetime</code></td>
@@ -5885,8 +5889,8 @@ parses:</p>
 <td>Pondering state.</td>
 </tr>
 <tr>
-<td>none of <code>infinite</code>, <code>depth</code>, <code>movetime</code>, <code>nodes</code>, <code>wtime</code>, <code>btime</code>, <code>movestogo</code></td>
-<td>Depth 10 search with infinite time (<code>winc</code>, <code>binc</code>, <code>ponder</code> and <code>mate</code> do not count as parameters here, so a bare <code>go mate N</code> also becomes a depth 10 search).</td>
+<td>none of <code>infinite</code>, <code>depth</code>, <code>mate</code>, <code>movetime</code>, <code>nodes</code>, <code>wtime</code>, <code>btime</code>, <code>movestogo</code></td>
+<td>Depth 10 search with infinite time (<code>winc</code>, <code>binc</code> and <code>ponder</code> do not count as parameters here).</td>
 </tr>
 </tbody>
 </table>
@@ -5896,14 +5900,52 @@ assigned. <code>TimeMan::overHead</code> is the time spent processing the last U
 <code>position</code> command; the XBoard path never assigns it, so it keeps its initial
 value 0 there.</p>
 <p>XBoard sets the same variables: <code>level</code> stores a moves-per-session control
-(<code>nbMoveInTC</code>, <code>msecInTC</code>, <code>msecInc</code>); <code>time</code> stores the remaining clock in
-<code>msecUntilNextTC</code> and sets <code>isDynamic</code>; <code>st</code> gives a fixed move time and <code>sd</code>
-a fixed depth with infinite time. <code>level</code> also writes its raw minutes field
-into <code>msecUntilNextTC</code> as a placeholder, so the static repeating branch below
-is only meaningful once <code>time</code> has arrived: before that, <code>maxTime</code> is
-usually negative and <code>getCurrentMoveMs()</code> falls back to its 20 ms floor.
-GUIs normally send <code>time</code> before every engine move, so this matters only for
-hand-driven sessions.</p>
+(<code>nbMoveInTC</code>, <code>msecInTC</code>, <code>msecInc</code>) and, since the whole control is still
+available at that point, also <code>msecUntilNextTC = msecInTC</code> with <code>isDynamic</code>;
+<code>time</code> then updates the remaining clock in <code>msecUntilNextTC</code> before each
+engine move and sets <code>isDynamic</code>; <code>st</code> gives a fixed move time and <code>sd</code> a
+fixed depth with infinite time (both clear <code>isDynamic</code>).</p>
+<h3 id="chapter-time-and-parallelism-isdynamic-is-the-remaining-clock-known"><code>isDynamic</code>: is the remaining clock known?</h3>
+<p><code>TimeMan::isDynamic</code> means exactly one thing: <strong><code>msecUntilNextTC</code> holds the
+engine's real remaining clock</strong>. It is the difference between managing a time
+budget over a game and obeying a per-search limit (fixed move time, fixed
+depth, node count, analysis).</p>
+<p>Only commands that give the remaining clock set it: UCI <code>wtime</code>/<code>btime</code> (for
+the side to move) and XBoard <code>level</code>/<code>time</code>. Everything that does not give it
+clears it together with <code>msecUntilNextTC = -1</code>: UCI <code>go</code> before parsing,
+XBoard <code>st</code>/<code>sd</code>, and the developer tools (<code>-analyze</code>, test suites, data
+conversion). An increment (<code>winc</code>/<code>binc</code>) or a move count (<code>movestogo</code>) alone
+does not tell how much time is left, so it does not set the flag.</p>
+<p>Readers rely on that meaning:</p>
+<table>
+<thead>
+<tr>
+<th>Reader</th>
+<th>Use of <code>isDynamic</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>getNextMSecPerMove()</code>, repeating control</td>
+<td>Divide the remaining clock (dynamic) rather than the nominal control (static; only reached by <code>-timeTest</code> simulations of repeating controls).</td>
+</tr>
+<tr>
+<td><code>getNextMSecPerMove()</code>, UCI moves-to-go and sudden death</td>
+<td>Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error, for instance for <code>go movestogo 40</code> or <code>go btime ...</code> while White is to move.</td>
+</tr>
+<tr>
+<td><code>getCurrentMoveMs()</code></td>
+<td>Apply the move-difficulty and position-evolution time adjustments, which are capped by a fraction of the remaining clock.</td>
+</tr>
+<tr>
+<td><code>searchDriver()</code></td>
+<td>Forced-move detection (<code>isFiniteTimeSearch</code>), the iteration-emergency trigger and the "not enough time for the next depth" stop. A fixed <code>movetime</code> or depth search is neither extended nor cut short by them.</td>
+</tr>
+</tbody>
+</table>
+<p><code>maxTime = min(msecUntilNextTC - margin, 7 * targetTime)</code> also reads the
+remaining clock, so a control branch can only produce a sensible cap when the
+flag is set.</p>
 <p>The <code>MinMoveOverHead</code> option (<code>DynamicConfig::moveOverHead</code>, default 50 ms,
 range 10 to 1000 ms) is the minimum safety margin. Out-of-range values are
 rejected with a warning and leave the previous value in place.</p>
@@ -5927,15 +5969,15 @@ rejected with a warning and leave the previous value in place.</p>
 </tr>
 <tr>
 <td>Repeating control (<code>nbMoveInTC &gt; 0</code>, XBoard <code>level</code> with moves)</td>
-<td>Static: <code>(msecInTC + nbMoveInTC*inc - moveOverHead) / nbMoveInTC</code>. Dynamic (after <code>time</code>): <code>(remaining + k*inc - margin) / k</code> with <code>k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)</code> moves until the next control.</td>
+<td>Dynamic (normal case, <code>isDynamic</code> set by <code>level</code>/<code>time</code>): <code>(remaining + k*inc - margin) / k</code> with <code>k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)</code> moves until the next control. Static (<code>-timeTest</code> simulation only): <code>(msecInTC + nbMoveInTC*inc - moveOverHead) / nbMoveInTC</code>.</td>
 </tr>
 <tr>
 <td>UCI moves-to-go (<code>moveToGo &gt; 0</code>)</td>
-<td><code>(remaining + moveToGo*inc - margin) / moveToGo</code>, times the pondering correction.</td>
+<td><code>(remaining + moveToGo*inc - margin) / moveToGo</code>, times the pondering correction. Requires <code>isDynamic</code>.</td>
 </tr>
 <tr>
 <td>Sudden death (otherwise)</td>
-<td>Divide by an estimated move horizon and add an increment bonus, times the pondering correction (below).</td>
+<td>Divide by an estimated move horizon and add an increment bonus, times the pondering correction (below). Requires <code>isDynamic</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -6002,7 +6044,7 @@ best-effort behavior, not a proof against flagging.</p>
 <h2 id="chapter-time-and-parallelism-adjusting-time-during-search">Adjusting time during search</h2>
 <p><code>getCurrentMoveMs()</code> returns <code>INFINITETIME</code> while the main worker is pondering
 or analysing. Otherwise, only when a remaining clock is known
-(<code>msecUntilNextTC &gt; 0</code>), it applies the difficulty categories:</p>
+(<code>TimeMan::isDynamic</code>), it applies the difficulty categories:</p>
 <table>
 <thead>
 <tr>
@@ -6048,8 +6090,8 @@ cap prevents it from exceeding the requested time).</p>
 <p>When only one legal move exists, searching deeply is pointless. The driver
 detects this with a one-ply root search, performed only by the main worker of
 a single-process, single-PV, finite-clock search (<code>isFiniteTimeSearch</code>: no node
-or skill depth limit, <code>currentMoveMs &lt; INFINITETIME</code>, a known remaining clock,
-not pondering/analysing) with <code>currentMoveMs &gt; 100</code>:</p>
+or skill depth limit, <code>currentMoveMs &lt; INFINITETIME</code>, a known remaining clock
+(<code>isDynamic</code>), not pondering/analysing) with <code>currentMoveMs &gt; 100</code>:</p>
 <pre><code class="language-cpp">_data.score = pvs&lt;true&gt;(matedScore(0), matingScore(0), p, 1, 0, _data.pv, _data.seldepth, 0, isInCheck, false); // depth 1 search to get real valid moves
 // only one : check evasion or zugzwang
 if (rootScores.size() == 1) {
@@ -7132,10 +7174,12 @@ From <code>NNUEEval::propagate</code>
 <p><strong>Caveats.</strong>
 - The value is stored in <code>EvalData::uncertainty</code> and nothing in search reads
   it. Enabling the macro only costs time.
-- Without the macro, the loader accepts both the plain (151049100 bytes) and
-  the uncertainty-carrying (151049300 bytes) file sizes and ignores the tail.
-  With the macro, both expected sizes are 151049300, so <strong>plain nets are
-  rejected</strong>.
+- Both the plain (151049100 bytes) and the uncertainty-carrying (151049300
+  bytes) file sizes are accepted. Without the macro the tail is ignored. With
+  it, <code>NNUEWeights::load()</code> reads the head when the stream still has data, and
+  otherwise zeroes <code>fc3_uncertainty</code> (with a warning): log-variance 0 gives
+  variance 1, the same value as without the macro, so plain nets, including
+  the embedded one, evaluate identically.
 - See <a href="#chapter-evaluation-uncertainty-available-scaffolding-not-active-selectivity">uncertainty</a>.</p>
 <h3 id="chapter-disabled-features-weight-prefetching-with_nnue_prefetch">Weight prefetching (<code>WITH_NNUE_PREFETCH</code>)</h3>
 <p><code>//#define WITH_NNUE_PREFETCH</code> in <code>config.hpp</code>. Disabled by default. In the
