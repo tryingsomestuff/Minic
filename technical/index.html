@@ -1970,7 +1970,7 @@ enable every available branch.</p>
 </tr>
 <tr>
 <td>Numeric parameters</td>
-<td><code>SearchConfig</code> variables declared <code>CONST_SEARCH_TUNING</code>: <code>const</code> normally, mutable and (almost all) registered as UCI options when <code>WITH_SEARCH_TUNING</code> is defined in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp">config.hpp</a>; <code>ttMaxFiftyValideDepth</code> and <code>lmrLateExtensionMargin</code> are never registered. <code>lmpLimit</code>/<code>lmpMaxDepth</code> are plain <code>const</code> and never options.</td>
+<td><code>SearchConfig</code> variables declared <code>CONST_SEARCH_TUNING</code>: <code>const</code> normally, mutable and (almost all) registered as UCI options when <code>WITH_SEARCH_TUNING</code> is defined in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp">config.hpp</a>; <code>ttMaxFiftyValideDepth</code> is never registered. <code>lmpLimit</code>/<code>lmpMaxDepth</code> are plain <code>const</code> and never options.</td>
 <td>Tuning build, or edit searchConfig.cpp.</td>
 </tr>
 <tr>
@@ -2325,8 +2325,7 @@ captures stay in <code>moves</code> and keep their scores in the main loop.</p>
 <p><code>doIID</code> is false. If enabled, a node with no valid TT move at a PV node with
 <code>d &gt;= 7</code> (<code>iidMinDepth</code>) or a cut node with <code>d &gt;= 10</code> (<code>iidMinDepth2</code>) would run
 <code>pvs&lt;pvnode&gt;(alpha, beta, p, d / 2, ...)</code> on the same position, re-read the TT
-entry, refresh the TT flags and possibly the TT score substitution.
-<code>iidMinDepth3</code> is declared but unused.</p>
+entry, refresh the TT flags and possibly the TT score substitution.</p>
 <h2 id="chapter-search-policy-reference-three-move-search-paths">Three move-search paths</h2>
 <table>
 <thead>
@@ -2946,11 +2945,6 @@ node-level pruning returns, multi-cut and a TT-move cutoff do not.</p>
 <td>Beta-cut statistics</td>
 <td><code>WITH_BETACUTSTATS</code> undefined</td>
 <td>Statistics only, via <code>updateStatBetaCut()</code>.</td>
-</tr>
-<tr>
-<td>Unused parameters</td>
-<td><code>nullMoveMargin2</code>, <code>iidMinDepth3</code> (tuning options) and <code>lmrLateExtensionMargin</code> (not even an option)</td>
-<td>Declared but read nowhere.</td>
 </tr>
 <tr>
 <td>Eligibility tweaks</td>
@@ -4384,11 +4378,6 @@ chapter; the evaluation-related items are:</p>
 <td>UCI <code>StyleForwardness</code>.</td>
 </tr>
 <tr>
-<td>Pawn-structure style</td>
-<td><code>stylePawnStruct</code> is read but has no UCI option, so it stays 50.</td>
-<td>Source edit.</td>
-</tr>
-<tr>
 <td><code>forbidNNUE()</code></td>
 <td>Its opposite-bishop rule is commented out; it always returns false.</td>
 <td>Uncomment the rule (runtime <code>forceNNUE</code> still overrides it).</td>
@@ -5102,7 +5091,6 @@ chapter:</p>
 <li>The complexity group is multiplied by 0 at the default <code>StyleComplexity</code> 50,
   and forwardness is skipped while <code>StyleForwardness</code> is 50 (both disabled by
   default, enabled through those UCI options).</li>
-<li><code>stylePawnStruct</code> is used by the style scaling but has no UCI option.</li>
 <li><code>scalingFactorQueenNoQueenSlope</code> is tuned to 0, so the queen-versus-no-queen
   scale ignores the minor-piece count.</li>
 <li>The <code>Ter_Draw</code> classification is handled but never assigned; material draws
@@ -6562,7 +6550,7 @@ by <code>iirReduction</code> when there is no TT hit at <code>depth &gt;= iirMin
 - IID runs after IIR, so <code>iidMinDepth</code> (7, PV nodes) and <code>iidMinDepth2</code> (10,
   cut nodes) are compared with the already-reduced depth.
 - Both IID and IIR increment the same <code>sid_iid</code> counter.
-- <code>iidMinDepth3</code> (3) is defined and registered as a tuning option, but no code reads it.
+- <code>iidMinDepth</code> and <code>iidMinDepth2</code> are only read by this disabled block.
 - After the internal search, the block refreshes TT-derived flags and possibly
   <code>evalScore</code>/<code>pruningEval</code>. A re-enabled IID therefore also changes the
   pruning inputs for the rest of the node.</p>
@@ -6888,11 +6876,7 @@ enabled terms are <code>StdBaseLMRReduction</code>, <code>StdNotImprovingReducti
 </tr>
 </tbody>
 </table>
-<p>Also, <code>nullMoveMargin2</code> (0) and <code>lmrLateExtensionMargin</code> (64) are defined in
-<a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/searchConfig.cpp">searchConfig.cpp</a>
-but no search code reads them. Only <code>nullMoveMargin2</code> is registered as a
-tuning option; changing it has no effect.
-<code>probCutThreshold</code> and <code>randomAggressiveReductionFactor</code> exist only as
+<p><code>probCutThreshold</code> and <code>randomAggressiveReductionFactor</code> exist only as
 commented declarations.</p>
 <h3 id="chapter-disabled-features-iteration-emergency-and-game-history-depth-corrections">Iteration-emergency and game-history depth corrections</h3>
 <p><strong>Idea.</strong> Two "this position is unstable" signals exist:</p>
@@ -7129,12 +7113,11 @@ so 50 gives 1 and those terms keep their tuned weight. Forwardness is
 skipped completely unless <code>styleForwardness != 50</code> (<code>withForwadness</code>).</p>
 <p><strong>Enable.</strong> UCI options <code>StyleComplexity</code>, <code>StyleForwardness</code>, and also
 <code>StyleAttack</code>, <code>StyleDevelopment</code>, <code>StyleMaterial</code>, <code>StyleMobility</code>,
-<code>StylePositional</code>, all 0..100.</p>
+<code>StylePawnStruct</code>, <code>StylePositional</code>, all 0..100.</p>
 <p><strong>Caveats.</strong>
-- <code>stylePawnStruct</code> is read by <code>eval()</code> but has <strong>no</strong> UCI option or
-  command-line key, so it stays 50 without a source edit.
 - <code>DynamicConfig::stylized</code> is recomputed by <code>EvalFeatures::callBack()</code> and
-  read nowhere.
+  read nowhere; it is kept for a possible future shortcut when every style
+  value is neutral.
 - Style only affects the HCE path. When NNUE evaluates the position, it has no
   effect. Details:
   <a href="#chapter-classical-evaluation-reference-style-initiative-and-final-scaling">style, initiative and final scaling</a>.</p>
@@ -7864,6 +7847,10 @@ for <code>bestmove</code> before sending <code>quit</code>. A rapidly piped
 <code>go ... / wait / quit</code> sequence is not a general synchronization contract.
 Exercise multiple threads, MultiPV, stop/ponder, root histories and legal
 bestmove/PV application as appropriate.</p>
+<p>End of standard input is treated as <code>quit</code> by both protocol loops
+(<code>COM::readLine()</code>): when a GUI disappears or a piped script ends, the engine
+stops any running search and shuts down normally instead of spinning on empty
+input.</p>
 <h2 id="chapter-development-runtime-options-and-their-registration">Runtime options and their registration</h2>
 <p>A runtime option is a <code>DynamicConfig</code> global, declared in
 <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/dynamicConfig.hpp">dynamicConfig.hpp</a>, given its default in
