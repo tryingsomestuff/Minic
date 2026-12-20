@@ -676,8 +676,9 @@ appended to a temporary <code>GameInfo</code>; <code>replace()</code> then insta
 preserving optional scores along the old history's unchanged prefix. A
 different initial position or a divergent move invalidates scores beyond the
 common prefix.</p>
-<p><code>go</code> resets the limits and <code>DynamicConfig::mateFinder</code> (only <code>go mate &lt;n&gt;</code> sets
-it back to true), populates <code>TimeMan</code> and calls <code>COM::thinkAsync()</code>. That
+<p><code>go</code> resets the limits and the per-search <code>DynamicConfig::goMate</code> flag (only
+<code>go mate &lt;n&gt;</code> sets it to true; the user's <code>MateFinder</code> option is left
+untouched), populates <code>TimeMan</code> and calls <code>COM::thinkAsync()</code>. That
 computes the move budget, constructs <code>ThreadData</code> from a copy of
 <code>COM::position</code> and passes it to <code>ThreadPool::startSearch()</code>. Workers receive
 position copies, not ownership of the GUI position.</p>
@@ -1425,7 +1426,8 @@ zero. As a result <code>depthCorrection</code>, added to the LMP depth index, is
 of static evidence. It is unsound by nature: it saves a large amount of work
 at the cost of occasionally missing a tactic. Minic applies the following
 node-level tests only at non-PV, non-root nodes that are not in check, and
-never in <code>MateFinder</code> mode (a runtime option, disabled by default, which turns
+never in mate-finder mode (the <code>MateFinder</code> runtime option, disabled by default,
+or a UCI <code>go mate</code> search; both turn
 off forward pruning and LMR for mate search).</p>
 <table>
 <thead>
@@ -2115,7 +2117,8 @@ resulting depth range and the cumulative-extension range.</p>
 <li>Attack data via <code>evalFeatures()</code> when evaluation did not run, danger terms,
     <code>marginDepth = max(0, d - (evalScoreIsHashScore ? e.d : 0))</code>, <code>improving</code>,
     <code>lessZugzwangRisk</code>.</li>
-<li>Non-PV, non-root, not in check, not <code>mateFinder</code>: static null move, threat
+<li>Non-PV, non-root, not in check, not <code>mateFinderMode</code> (<code>MateFinder</code> option or
+    <code>go mate</code>): static null move, threat
     pruning, razoring, null move, ProbCut (below). A commented <code>!isMateScore(beta)</code>
     term would further restrict this block.</li>
 <li>IIR: <code>doIIR &amp;&amp; d &gt;= 3 &amp;&amp; !ttHit</code> gives <code>d -= 1</code> (all node types).
@@ -2245,7 +2248,7 @@ earlier. Razoring and futility do the opposite: their improving factor is
 larger, so improving nodes are pruned later.</p>
 <h2 id="chapter-search-policy-reference-node-level-forward-pruning">Node-level forward pruning</h2>
 <p>All of this section requires a non-PV, non-root node, not in check, and
-<code>mateFinder</code> false.</p>
+<code>mateFinderMode</code> false.</p>
 <p><strong>Static null move</strong>: <code>doStaticNullMove</code>, <code>!isMateScore(pruningEval)</code>,
 <code>lessZugzwangRisk</code>, <code>staticNullMoveCoeff.isActive(d, hash)</code>; with
 <code>margin = threshold(d, g, hash, improving)</code>, return <code>pruningEval - margin</code> if
@@ -2353,8 +2356,8 @@ first generated move already has <code>n == 2</code> and takes the later path: o
 move per node (the TT move, or else the first legal generated move) is
 "early". The already tried TT move is skipped in the generated list.</p>
 <p>The later-move predicates are:</p>
-<pre><code class="language-cpp">const bool isPrunable           = /*pvsData.isNotPawnEndGame &amp;&amp;*/ !pvsData.isAdvancedPawnPush &amp;&amp; !isMateScore(alpha) &amp;&amp; !killerT.isKiller(*it, height) &amp;&amp; !DynamicConfig::mateFinder;
-const bool isReductible         = SearchConfig::doLMR &amp;&amp; depth &gt;= SearchConfig::lmrMinDepth &amp;&amp; /*pvsData.isNotPawnEndGame &amp;&amp;*/ !pvsData.isAdvancedPawnPush &amp;&amp; !DynamicConfig::mateFinder;
+<pre><code class="language-cpp">const bool isPrunable           = /*pvsData.isNotPawnEndGame &amp;&amp;*/ !pvsData.isAdvancedPawnPush &amp;&amp; !isMateScore(alpha) &amp;&amp; !killerT.isKiller(*it, height) &amp;&amp; !mateFinderMode;
+const bool isReductible         = SearchConfig::doLMR &amp;&amp; depth &gt;= SearchConfig::lmrMinDepth &amp;&amp; /*pvsData.isNotPawnEndGame &amp;&amp;*/ !pvsData.isAdvancedPawnPush &amp;&amp; !mateFinderMode;
 const bool isPrunableStd        = isPrunable &amp;&amp; pvsData.isQuiet;
 const bool isPrunableStdNoCheck = isPrunableStd &amp;&amp; noCheck;
 const bool isPrunableCap        = isPrunable &amp;&amp; Move2Type(*it) == T_capture &amp;&amp; noCheck;
@@ -5871,7 +5874,7 @@ parses:</p>
 </tr>
 <tr>
 <td><code>depth</code>, <code>mate</code></td>
-<td>Depth limit (<code>mate</code> also enables <code>mateFinder</code>); <code>msecPerMove = INFINITETIME</code>.</td>
+<td>Depth limit in plies; <code>mate &lt;n&gt;</code> searches <code>2n-1</code> plies (a mate in <code>n</code> moves) and also sets <code>goMate</code>, enabling mate-finder mode for this search; <code>msecPerMove = INFINITETIME</code>.</td>
 </tr>
 <tr>
 <td><code>infinite</code></td>
@@ -7274,8 +7277,8 @@ member name.</p>
 <tbody>
 <tr>
 <td><code>MateFinder</code> (false)</td>
-<td>Disables node-level forward pruning, move pruning and LMR (<code>!DynamicConfig::mateFinder</code> guards) to search for mates</td>
-<td>Each UCI <code>go</code> resets it to false and only <code>go mate N</code> sets it, so the checkbox is effectively overridden. Also <code>-mateFinder</code> CLI</td>
+<td>Disables node-level forward pruning, move pruning and LMR (<code>!mateFinderMode</code> guards in <code>pvs()</code>) to search for mates</td>
+<td>Persistent; also <code>-mateFinder 1</code> on the command line. A UCI <code>go mate N</code> enables the same mode for that search only (<code>DynamicConfig::goMate</code>)</td>
 </tr>
 <tr>
 <td><code>UCI_LimitStrength</code> (false) + <code>UCI_Elo</code> (1500)</td>
@@ -7912,9 +7915,10 @@ network initialization and option callbacks can change the active values.</p>
 equivalent to the build gate or the availability of an embedded filename.
 For the advertised protocol option names, ranges and callbacks, consult
 the option registry rather than assuming they match these identifiers exactly.
-<code>MateFinder</code> is registered as a UCI option, but every <code>go</code> resets it and
-<code>go mate &lt;n&gt;</code> sets it again; in practice it is controlled by the <code>go</code> command,
-or by <code>-mateFinder</code> on the command line.</p>
+Mate-finder mode is active when the persistent <code>MateFinder</code> option (or
+<code>-mateFinder 1</code> on the command line) is set, or for a single search started
+with <code>go mate &lt;n&gt;</code>, which sets the unregistered per-search flag
+<code>DynamicConfig::goMate</code>; the next <code>go</code> clears that flag but not the option.</p>
 <h2 id="chapter-development-tuning-builds">Tuning builds</h2>
 <p>Three gates, all <strong>disabled by default</strong>, turn compiled constants into
 adjustable parameters. See also
