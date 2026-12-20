@@ -693,6 +693,31 @@ this as fully stateless UCI internals.</p>
 side-to-move bookkeeping, opponent moves and engine moves. <code>receiveOppMove()</code>
 (for <code>usermove</code>) and <code>moveApplied()</code> (after the engine's own move) append the
 played positions to <code>GameInfo</code>.</p>
+<p>When the root has no legal move (mate or stalemate), UCI answers
+<code>bestmove 0000</code> and XBoard sends the result (<code>1-0 {White mates}</code>,
+<code>0-1 {Black mates}</code> or <code>1/2-1/2 {Stalemate}</code>). With a legal move, the engine
+always answers one, even after a stop before its first iteration.</p>
+<p>In XBoard the engine only plays a search result while it still plays the side
+to move (<code>XBoard::engineToMove()</code>: the mode matches the side to move). An
+analysis never plays, and neither does a search stopped by <code>force</code> (which stops
+the search, as the engine must not think in force mode), a side change or a
+<code>usermove</code> for the engine's side. <code>receiveMoves()</code> then sends nothing and leaves
+<code>COM::position</code> to the GUI's command, so the mode is kept and an analysis
+restarts after a <code>usermove</code>. When a move or a result is sent, <code>receiveMoves()</code>
+calls <code>moveApplied()</code> itself, under <code>mutexGUI</code>, so no GUI command interleaves
+with the history and side-to-move update. Stopping is
+asynchronous (<code>COM::stop()</code> only raises the stop flags), so after each command
+the XBoard loop waits for a stopped search to end (<code>COM::waitSearchEnd()</code>,
+with <code>mutexGUI</code> released) before deciding to launch a search or an analysis;
+otherwise a <code>go</code> right after <code>exit</code> would find the old search still running
+and launch nothing.</p>
+<p>The search thread sends its move from <code>receiveMoves()</code> (which sets
+<code>COM::state</code> to <code>st_none</code>) before its driver ends and clears <code>searching()</code>.
+A GUI answering instantly can therefore send the next UCI <code>go</code>, <code>ucinewgame</code>
+or <code>setoption</code> inside that tail. <code>COM::searchInProgress()</code>, called under
+<code>mutexGUI</code>, reports a search as running only while it has not answered;
+once answered it waits for the driver to end (safe, the tail no longer needs
+<code>mutexGUI</code>), so the command is processed instead of dropped.</p>
 <p>Undo/remove uses <code>replay()</code>: reconstruct the remaining move sequence from the
 initial position and retain scores only in the retained prefix. <code>setboard</code>
 and <code>new</code> reset history rather than inventing moves preceding the supplied
@@ -2380,7 +2405,9 @@ inert: it sits in the <code>else</code> of <code>if (score &gt; bestScore)</code
 starts at <code>matedScore(0)</code> the first searched move, the only one for which the
 shortcut is tested (TT move, or <code>earlyMove</code>), always takes the <code>if</code> branch.</p>
 <h2 id="chapter-search-policy-reference-base-lmr-table">Base LMR table</h2>
-<p>The base reduction is filled once at start-up in <code>lmrReduction</code>:</p>
+<p>The base reduction table <code>lmrReduction</code> is computed once, at compile time, in
+<code>searchConfig.cpp</code> (a header definition would be evaluated again by every
+translation unit):</p>
 <pre><code class="language-cpp">ret[d][m] = DepthType(my_log2(d * 1.6) * my_log2(m * 1) * 0.4);
 </code></pre>
 <p>For positive indices,</p>
@@ -5875,6 +5902,11 @@ an almost empty clock:</p>
 <td>The time stop waits for a completed iteration, so there is always a move to play.</td>
 </tr>
 <tr>
+<td>No completed iteration</td>
+<td><code>searchDriver()</code>, <code>instantMove()</code></td>
+<td>A search stopped from outside before its first iteration (<code>stop</code> or <code>?</code> right after <code>go</code>, early ponder miss) plays the best ordered legal move instead of none.</td>
+</tr>
+<tr>
 <td>Panic</td>
 <td><code>TimeMan::panic</code>, <code>instantMove()</code></td>
 <td>Below twice the cost of a short search plus the lag, an instant move without search (TT move or best ordered move), see <a href="#chapter-time-and-parallelism-panic-mode">panic mode</a>.</td>
@@ -6388,7 +6420,9 @@ either:</p>
   and picks a move with <code>Skill::pick()</code>, which adds a level-dependent bonus
   plus a random term to each non-mate PV score and keeps the best result (a
   Stockfish-derived formula). This path bypasses thread voting and sends no
-  ponder move.</li>
+  ponder move. A search without a completed iteration (opening random move,
+  panic move, or ordering move after an early stop) has no PV list, so its
+  move is kept.</li>
 </ul>
 <h2 id="chapter-time-and-parallelism-lazy-smp">Lazy SMP</h2>
 <h3 id="chapter-time-and-parallelism-the-idea">The idea</h3>
@@ -7911,11 +7945,52 @@ training run and optimized build. Output normally lands at:</p>
 <p>For iteration without PGO:</p>
 <pre><code class="language-sh">NOPROFILE=1 make
 </code></pre>
+<p>Builds are parallel and incremental. Every source is compiled into its own
+object, with <code>BUILD_JOBS</code> jobs (default: the <code>-jN</code> of the calling <code>make</code>, else
+every processor), and only the sources whose code or included headers changed
+are recompiled before the link. The standard library headers are precompiled
+once per configuration (<code>Source/precompiled.hpp</code>). Objects live under <code>.build/</code>
+(ignored by Git) in one directory per compiler and flag set, so switching
+between configurations does not discard either. <code>make clean</code> removes them.</p>
+<table>
+<thead>
+<tr>
+<th>Situation (16 threads, GCC 13)</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First <code>NOPROFILE=1 make</code></td>
+<td>about 30 s</td>
+</tr>
+<tr>
+<td><code>NOPROFILE=1 make</code>, one <code>.cpp</code> changed</td>
+<td>about 10 s, mostly the LTO link</td>
+</tr>
+<tr>
+<td>Same with <code>NOLTO=1</code></td>
+<td>about 6 s</td>
+</tr>
+<tr>
+<td><code>make</code> (PGO), sources changed</td>
+<td>about 75 s: two parallel builds and the training run</td>
+</tr>
+<tr>
+<td><code>make</code> (PGO), nothing changed since the last PGO build</td>
+<td>about 1 s</td>
+</tr>
+</tbody>
+</table>
+<p>Both PGO passes share one object directory; a PGO build is redone from scratch
+as soon as one of its sources changed, and skipped otherwise. <code>make</code> after
+<code>NOPROFILE=1 make</code> restores the PGO executable without recompiling.</p>
 <p>Every build identifies itself: the engine reports its base version, the
 six-character Git commit and a <code>-dirty</code> suffix when the checkout has local
 changes (<code>3.47-af45d8-dirty</code>, for instance). The build script writes this
-information into a generated <code>minic_build_info.h</code> that it force-includes, so
-the string reflects the checkout at build time, not at run time. Check it in the
+information into a generated <code>.build/info/minic_build_info.h</code>, read only by
+<code>Source/version.cpp</code> and rewritten only when it changes, so a commit recompiles
+one file. The string reflects the checkout at build time, not at run time. Check it in the
 <code>uci</code> output before trusting a comparison between two executables.</p>
 <p>Keep the same compiler/ISA/network/PGO conditions when comparing performance.
 The native target is machine-specific; a binary built on one CPU is not
@@ -7953,6 +8028,22 @@ read these environment variables:</p>
 <td>Single optimized compilation, no PGO training run.</td>
 </tr>
 <tr>
+<td><code>NOLTO=1</code></td>
+<td>No link-time optimization in <code>build.sh</code>: a faster link while iterating, a slower engine. The search is unchanged (same <code>bench</code>).</td>
+</tr>
+<tr>
+<td><code>BUILD_JOBS=&lt;n&gt;</code></td>
+<td>Parallel build jobs, for every script; overrides <code>make -jN</code> and the processor count.</td>
+</tr>
+<tr>
+<td><code>MINIC_PCH=0</code></td>
+<td>Do not precompile the standard headers.</td>
+</tr>
+<tr>
+<td><code>MINIC_VERBOSE=1</code></td>
+<td>Print every compile command instead of one line per source.</td>
+</tr>
+<tr>
 <td><code>EXE=&lt;path&gt;</code></td>
 <td>Output path relative to the repository root (exported as <code>FORCEDNAME</code>); also adds <code>-ffp-contract=off</code>.</td>
 </tr>
@@ -7982,7 +8073,14 @@ build). <code>build.sh</code> also compiles the Fathom tablebase prober when
 <p>The CMake file in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Tools/build/CMakeLists.txt">Tools/build</a> is an
 Include-What-You-Use harness, not the normal engine build system. Platform,
 coverage and sanitizer scripts are specialized workflows: read their
-assumptions before running them.</p>
+assumptions before running them. All of them compile through <code>minic_build</code> in
+<code>Tools/build/common</code> (driving <code>Tools/build/objects.mk</code>), so they are parallel
+and incremental as well; they pass their compile flags and their link-only
+arguments (Fathom object, libraries, static linking, WASM settings) separately.
+The cross toolchains they expect (MinGW-w64, ARM cross compilers, the Android
+NDK in <code>ANDROID_NDK_HOME</code>, default <code>~/android</code>, and Emscripten in <code>EMSDK</code>,
+default <code>~/emsdk</code>) are listed in
+<a href="https://github.com/tryingsomestuff/Minic/blob/master/Tools/build/README.md">Tools/build/README.md</a>.</p>
 <h2 id="chapter-development-tests-use-the-tournament-copy">Tests use the tournament copy</h2>
 <p>The pytest harness uses:</p>
 <pre><code class="language-text">Tourney/minic_dev_linux_x64
@@ -7992,6 +8090,8 @@ assumptions before running them.</p>
 pytest -q -s Test/test.py
 </code></pre>
 <p><code>make dist</code> itself depends on the build and copies the default-named executable.
+Without <code>NOPROFILE=1</code> it is a PGO build, so <code>NOPROFILE=1 make</code> followed by
+<code>make dist</code> builds twice; use <code>NOPROFILE=1 make dist</code> directly.
 Do not assume it installs an <code>EXE</code> experiment under the pytest name.</p>
 <p>Use a selector for a focused change:</p>
 <pre><code class="language-sh">pytest -q -s Test/test.py -k 'perft_test or see_test'
@@ -8150,9 +8250,14 @@ Dist/Minic3/minic_dev_linux_x64 -timeTest 60000 500 -1 0 -minOutputLevel 3
 a malformed one is reported and the command does nothing. Protocol and
 developer-helper searches do not all have the same semantics: <code>-qsearch</code> in
 particular is not the search path used in games.</p>
-<p>For asynchronous UCI integration, drive the process interactively and wait
-for <code>bestmove</code> before sending <code>quit</code>. A rapidly piped
-<code>go ... / wait / quit</code> sequence is not a general synchronization contract.
+<p>Scripts piped to the engine can use the test-only <code>wait</code> command (UCI and
+XBoard): it blocks reading until the running search has ended and its move
+(<code>bestmove</code> or <code>move</code>) has been sent, then the next command is read. It waits
+for the search itself to finish, so after <code>go infinite</code> or <code>go ponder</code> it needs
+a <code>stop</code> or <code>ponderhit</code> first. In UCI, <code>stop</code> only requests the end of the
+search; XBoard waits for a stopped search to end before acting on the next
+command (see the XBoard section of the architecture chapter). A GUI does not
+send <code>wait</code>; it waits for <code>bestmove</code> before sending <code>quit</code>.
 Exercise multiple threads, MultiPV, stop/ponder, root histories and legal
 bestmove/PV application as appropriate.</p>
 <p>End of standard input is treated as <code>quit</code> by both protocol loops
