@@ -119,7 +119,7 @@ isready
 position fen r1bqkb1r/pp3ppp/1np1pn2/6N1/2BP4/8/PPP1QPPP/R1B1K1NR w KQkq - 1 1
 go depth 20
 wait
-position startpos
+position fen r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1
 go mate 2
 wait
 position startpos

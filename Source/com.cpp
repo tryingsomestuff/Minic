@@ -291,6 +291,12 @@ void stopPonder() {
    if (state == st_pondering) { stop(); }
 }
 
+void waitSearchEnd() {
+   Logging::LogIt(Logging::logInfo) << "Start to wait";
+   ThreadPool::instance().main().wait();
+   Logging::LogIt(Logging::logInfo) << "End of wait";
+}
+
 // this is a non-blocking call (search wise)
 void thinkAsync(const COM::State givenState) {
    std::lock_guard lock(mutex); // cannot stop and start at the same time

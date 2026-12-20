@@ -70,6 +70,10 @@ void stop();
 
 void stopPonder();
 
+// "wait" test command: blocks until the running search has ended and sent its move.
+// Must be called without holding mutexGUI, which the search needs to send that move.
+void waitSearchEnd();
+
 [[nodiscard]] bool receiveMoves(const Move bestmove, Move pondermove);
 
 void thinkAsync(const State givenState);

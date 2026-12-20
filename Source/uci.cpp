@@ -28,7 +28,11 @@ void uci() {
       if(COM::command.empty()){
          Logging::LogIt(Logging::logWarn) << "Empty command";
          continue;
-      }      
+      }
+      if (COM::command == "wait") { // only used for testing purpose
+         COM::waitSearchEnd();
+         continue;
+      }
       std::lock_guard lock(COM::mutexGUI); // cannot treat GUI bestmove while receiving new position
       processCommand(COM::command);
    }
@@ -260,15 +264,6 @@ void processCommand(const std::string & command) {
    else if (uciCommand == "quit") {
       COM::stop();
       iterate = false;
-   }
-   else if (uciCommand == "wait") { // only used for testing purpose
-      using namespace std::chrono_literals;
-      Logging::LogIt(Logging::logInfo) << "Start to wait";
-      while (!ThreadPool::instance().main().stopFlag) { 
-         std::this_thread::sleep_for(10ms);
-      }
-      std::this_thread::sleep_for(200ms);
-      Logging::LogIt(Logging::logInfo) << "End of wait";
    }
    else if (uciCommand == "bench") {
       int bd = 10;

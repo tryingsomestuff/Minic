@@ -144,6 +144,10 @@ void xboard() {
          if(COM::command.empty()){
             Logging::LogIt(Logging::logFatal) << "Empty command";
          }
+         if (COM::command == "wait") { // only used for testing purpose
+            COM::waitSearchEnd();
+            continue;
+         }
          std::lock_guard lock(COM::mutexGUI); // cannot treat GUI bestmove while receiving new position
          if (COM::command == "force") mode = m_force;
          else if (COM::command == "xboard")
@@ -240,13 +244,6 @@ void xboard() {
          }
          else if (COM::command == "quit") {
             iterate = false;
-         }
-         else if (COM::command == "wait") { // only used for testing purpose
-            using namespace std::chrono_literals;
-            while(!ThreadPool::instance().main().stopFlag){
-               std::this_thread::sleep_for(10ms);
-            }
-            std::this_thread::sleep_for(200ms);
          }
          else if (COM::command == "pause") {
             COM::stopPonder();

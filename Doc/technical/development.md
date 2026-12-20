@@ -218,9 +218,14 @@ a malformed one is reported and the command does nothing. Protocol and
 developer-helper searches do not all have the same semantics: `-qsearch` in
 particular is not the search path used in games.
 
-For asynchronous UCI integration, drive the process interactively and wait
-for `bestmove` before sending `quit`. A rapidly piped
-`go ... / wait / quit` sequence is not a general synchronization contract.
+Scripts piped to the engine can use the test-only `wait` command (UCI and
+XBoard): it blocks reading until the running search has ended and its move
+(`bestmove` or `move`) has been sent, then the next command is read. It waits
+for the search itself to finish, so after `go infinite` or `go ponder` it needs
+a `stop` or `ponderhit` first. Other commands are not synchronized: XBoard
+`exit` or `?` only request the stop, and a `go` sent right after may find the
+previous search still running. A GUI does not send `wait`; it waits for
+`bestmove` before sending `quit`.
 Exercise multiple threads, MultiPV, stop/ponder, root histories and legal
 bestmove/PV application as appropriate.
 
