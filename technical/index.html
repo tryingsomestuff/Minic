@@ -5820,13 +5820,69 @@ at two places:</p>
 </tr>
 <tr>
 <td>Hard (abort)</td>
-<td><code>timeCheck()</code> at PVS entry, sampled every 1024 calls</td>
+<td><code>timeCheck()</code> at PVS entry, sampled every 1024 calls, once a first iteration has completed</td>
 <td><code>elapsed &gt; allowed</code> raises the stop flag, discarding the unfinished iteration.</td>
 </tr>
 </tbody>
 </table>
 <p><code>maxTime</code> is a cap on the adjusted allocation, not a separate deadline, and a
-final 20 ms floor can exceed it (see below).</p>
+final 2 ms floor (<code>msecMinimalSearch</code>) can exceed it (see below).</p>
+<h3 id="chapter-time-and-parallelism-protection-against-flagging">Protection against flagging</h3>
+<p>Several layers keep the engine from losing on time, from the normal case to
+an almost empty clock:</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Where</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Safety margin</td>
+<td><code>getNextMSecPerMove()</code></td>
+<td>Every allocation keeps <code>margin = max(min(1% of the clock, 3000 ms), MinMoveOverHead, 1.5 * measured lag)</code> off the clock.</td>
+</tr>
+<tr>
+<td>Measured lag</td>
+<td><code>getNextMSecPerMove()</code>, from consecutive clocks</td>
+<td>Time charged outside the search (GUI, communication, protocol processing, thread wake-up), see <a href="#chapter-time-and-parallelism-protocol-inputs">protocol inputs</a>.</td>
+</tr>
+<tr>
+<td>Processing overhead</td>
+<td><code>uci.cpp</code> (<code>position</code>), <code>xboard.cpp</code> (opponent move)</td>
+<td>Subtracted from the target time (<code>TimeMan::overHead</code>).</td>
+</tr>
+<tr>
+<td>Lag reserve</td>
+<td>Sudden death without useful increment</td>
+<td>The measured lag of the next 28 moves is reserved before sharing the clock, see <a href="#chapter-time-and-parallelism-sudden-death">sudden death</a>.</td>
+</tr>
+<tr>
+<td>Hard limit</td>
+<td><code>maxTime = min(clock - margin, 7 * target)</code></td>
+<td>Caps every in-search time extension (emergency, booming, variability).</td>
+</tr>
+<tr>
+<td>Search floor</td>
+<td><code>msecMinimalSearch</code> = 2 ms</td>
+<td>With little clock the engine still searches a few milliseconds; it never plays a random move for lack of time.</td>
+</tr>
+<tr>
+<td>First iteration</td>
+<td><code>timeCheck()</code></td>
+<td>The time stop waits for a completed iteration, so there is always a move to play.</td>
+</tr>
+<tr>
+<td>Panic</td>
+<td><code>TimeMan::panic</code>, <code>instantMove()</code></td>
+<td>Below twice the cost of a short search plus the lag, an instant move without search (TT move or best ordered move), see <a href="#chapter-time-and-parallelism-panic-mode">panic mode</a>.</td>
+</tr>
+</tbody>
+</table>
+<p><a href="#chapter-time-and-parallelism-simulating-a-time-control--timetest"><code>-timeTest</code> and <code>Tools/timeman/tc_sweep.py</code></a>
+replay these rules over random games to check them for any time control.</p>
 <h2 id="chapter-time-and-parallelism-protocol-inputs">Protocol inputs</h2>
 <p>UCI <code>go</code> first resets <code>isDynamic</code>, <code>nbMoveInTC</code>, <code>msecPerMove</code>, <code>msecInTC</code>,
 <code>msecInc</code>, <code>msecUntilNextTC</code> and <code>moveToGo</code> to "unset" (<code>false</code>/<code>-1</code>), then
@@ -5880,8 +5936,8 @@ parses:</p>
 <p><code>TimeMan::maxNodes</code> is not part of the reset list, so a node limit given by
 one <code>go nodes</code> remains in force for later <code>go</code> commands until another value is
 assigned. <code>TimeMan::overHead</code> is the time spent processing the last UCI
-<code>position</code> command; the XBoard path never assigns it, so it keeps its initial
-value 0 there.</p>
+<code>position</code> command, or in XBoard the time from receiving the opponent move to
+launching the search; it is subtracted from the target time.</p>
 <p>XBoard sets the same variables: <code>level</code> stores a moves-per-session control
 (<code>nbMoveInTC</code>, <code>msecInTC</code>, <code>msecInc</code>) and, since the whole control is still
 available at that point, also <code>msecUntilNextTC = msecInTC</code> with <code>isDynamic</code>;
@@ -5932,6 +5988,18 @@ flag is set.</p>
 <p>The <code>MinMoveOverHead</code> option (<code>DynamicConfig::moveOverHead</code>, default 50 ms,
 range 10 to 1000 ms) is the minimum safety margin. Out-of-range values are
 rejected with a warning and leave the previous value in place.</p>
+<p>The engine also measures the lag charged to its clock outside the search
+(GUI, communication, scheduling). The search driver stores the duration of
+each engine search in <code>TimeMan::lastThinkMs</code>; on the next engine move,
+<code>getNextMSecPerMove()</code> expects the clock to be the previous one minus that
+duration plus the increment, and the missing part is the observed lag. The
+estimate <code>lagEstimate</code> follows a larger value at once and forgets a smaller
+one by 10% per move; the minimum margin becomes
+<code>max(MinMoveOverHead, 1.5 * lagEstimate)</code>. A measure is only taken between two
+consecutive engine moves of the same game with a known clock (not across a
+new control, a takeback or a new position), and negative or implausible
+values (over 10 s, for instance a pondering credit) are ignored. A new game
+(<code>ucinewgame</code>, XBoard <code>new</code>) resets it.</p>
 <h2 id="chapter-time-and-parallelism-initial-allocation">Initial allocation</h2>
 <p><code>getNextMSecPerMove()</code> tests the controls in this order:</p>
 <table>
@@ -5952,11 +6020,11 @@ rejected with a warning and leave the previous value in place.</p>
 </tr>
 <tr>
 <td>Repeating control (<code>nbMoveInTC &gt; 0</code>, XBoard <code>level</code> with moves)</td>
-<td><code>(remaining + k*inc - margin) / k</code> with <code>k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)</code> moves until the next control. Requires <code>isDynamic</code>.</td>
+<td><code>(remaining + (k-1)*inc - margin) / k</code> with <code>k = nbMoveInTC - ((p.moves - 1) % nbMoveInTC)</code> moves until the next control, times the pondering correction. Requires <code>isDynamic</code>.</td>
 </tr>
 <tr>
 <td>UCI moves-to-go (<code>moveToGo &gt; 0</code>)</td>
-<td><code>(remaining + moveToGo*inc - margin) / moveToGo</code>, times the pondering correction. Requires <code>isDynamic</code>.</td>
+<td><code>(remaining + (moveToGo-1)*inc - margin) / moveToGo</code>, times the pondering correction. Requires <code>isDynamic</code>.</td>
 </tr>
 <tr>
 <td>Sudden death (otherwise)</td>
@@ -5964,36 +6032,53 @@ rejected with a warning and leave the previous value in place.</p>
 </tr>
 </tbody>
 </table>
-<p>The dynamic margin is 1% of the remaining time, clamped between
-<code>moveOverHead</code> and 3000 ms:</p>
+<p>The <code>k-1</code> increments account for the increment of a move being received only
+after it: the last move before a control brings none. XBoard and UCI therefore
+give identical allocations for the same control, pondering or not.</p>
+<p>The dynamic margin is 1% of the remaining time, clamped between the minimum
+margin (<code>MinMoveOverHead</code>, raised by the measured lag) and 3000 ms:</p>
 <pre><code class="language-cpp">auto getMargin = [&amp;](TimeType remainingTime){
    return std::max(std::min(msecMarginMax, static_cast&lt;TimeType&gt;(msecMarginCoef * static_cast&lt;float&gt;(remainingTime))), msecMarginMin);
 };
 </code></pre>
 <h3 id="chapter-time-and-parallelism-sudden-death">Sudden death</h3>
 <p>With only a remaining clock, the engine acts "as if" a fixed number of moves
-were left. An increment below <code>msecMinimal = 20</code> ms (including a missing
-increment, stored as <code>-1</code>) is a <em>risky situation</em>: the horizon is fixed at 28
-moves and the increment is ignored, because an engine cannot rely on an
-increment that may not arrive or is eaten by communication delays. Otherwise
-the horizon is <code>16 - max(gameLengthContrib, gamePhaseContrib)</code>, where
-<code>gameLengthContrib = int(min(15, halfmoves/10))</code> and
+were left. An increment of at most <code>msecMinimal = 20</code> ms (including a missing
+increment, stored as <code>-1</code>) is a <em>risky situation</em>: the horizon is 28 moves and
+the increment is ignored, because an engine cannot rely on an increment that
+may not arrive or is eaten by communication delays. With a useful increment
+(at least 40 ms) the horizon is <code>16 - max(gameLengthContrib, gamePhaseContrib)</code>,
+where <code>gameLengthContrib = int(min(15, halfmoves/10))</code> and
 <code>gamePhaseContrib = int((1 - gp) * 15)</code> grow as the game gets long or material
-disappears. With <span class="math">\(T\)</span> the remaining clock, <span class="math">\(M\)</span> the margin, <span class="math">\(n\)</span> the horizon and
-<span class="math">\(I\)</span> the increment:</p>
+disappears. In between, a weight blends both, so that the allocation does not
+jump when the increment crosses 20 ms. With <span class="math">\(T\)</span> the remaining clock, <span class="math">\(M\)</span> the
+margin, <span class="math">\(I\)</span> the increment and <span class="math">\(c\)</span> the larger correction:</p>
 <div class="math math-display">$$
-f = \frac{T-M}{n},\qquad
-b = \begin{cases}0 &amp; \text{risky}\\ \min(0.9\,I,\;T-M-f) &amp; \text{otherwise}\end{cases},\qquad
+w = \min\Big(1, \frac{\max(0, I - 20)}{20}\Big),\qquad
+n = 28\,(1-w) + (16 - c)\,w,\qquad
+R = (1-w)\,\min\big(28\,L,\; T/2\big),\qquad
+f = \frac{\max(0,\,T-M-R)}{n},
+$$</div>
+<div class="math math-display">$$
+b = w \cdot \min(0.9\,I,\;T-M-f),\qquad
 ms = \operatorname{trunc}\big((f+b)\cdot c_{\mathrm{ponder}}\big).
 $$</div>
+<p><span class="math">\(R\)</span> is the <em>lag reserve</em>, with <span class="math">\(L\)</span> the measured lag (see protocol inputs).
+Without a useful increment nothing refills the clock, and each move really
+costs its allocation plus the lag; reserving the lag of the next 28 moves
+before sharing the clock makes each move cost about <span class="math">\((T-M)/28\)</span> lag included,
+so the clock keeps decaying as planned instead of draining faster. The reserve
+is capped at half of the clock so that a very short control with a large lag
+still thinks, and it vanishes with a useful increment (<span class="math">\(w = 1\)</span>), which already
+covers the lag. Without measured lag (<span class="math">\(L = 0\)</span>) nothing changes.</p>
 <p>The cap <span class="math">\(T-M-f\)</span> prevents the increment bonus from spending clock that the base
 fraction already consumed; it matters when the horizon shrinks to 1 late in a
 game. A "Minic is in time trouble ..." comment is printed when
 <code>nmoves * msecMinimal &gt; msecUntilNextTC</code>.</p>
 <h3 id="chapter-time-and-parallelism-pondering-correction">Pondering correction</h3>
 <p><em>Pondering</em> is searching on the opponent's time, on the move the engine
-expects the opponent to play. The UCI moves-to-go and sudden-death branches
-multiply by <code>ponderingCorrection</code>, which is 1.5 when the main worker's
+expects the opponent to play. The repeating, moves-to-go and sudden-death
+branches multiply by <code>ponderingCorrection</code>, which is 1.5 when the main worker's
 <code>isPondering</code> flag is set and 1 otherwise:</p>
 <pre><code class="language-cpp">const float ponderingCorrection = (ThreadPool::instance().main().getData().isPondering ? 3 : 2) / 2.f;
 </code></pre>
@@ -6007,12 +6092,16 @@ helper's <code>ThreadData</code> into the main worker, the helper's still-set fl
 back with it, and the next allocation is also multiplied by 1.5.</p>
 <h3 id="chapter-time-and-parallelism-final-targets">Final targets</h3>
 <p>After the control-specific computation:</p>
-<pre><code class="language-cpp">targetTime = std::max(ms - overHead, msecMinimal);
+<pre><code class="language-cpp">targetTime = std::max(ms - overHead, msecMinimalSearch);
 // maxTime will be our limit even in case of trouble
 maxTime = std::min(msecUntilNextTC - msecMargin, targetTime * 7);
 </code></pre>
-<p>The 20 ms floor can exceed an otherwise tiny remaining budget; it is
-best-effort behavior, not a proof against flagging.</p>
+<p><code>msecMinimalSearch</code> (2 ms) is the smallest budget given to a search. Even with
+very little clock left the engine still searches: depth 1 always completes,
+and a few milliseconds typically reach depth 6 to 9. The floor can exceed an
+otherwise tiny remaining budget; it is best-effort behavior, not a proof
+against flagging. <code>msecMinimal</code> (20 ms) keeps its other meaning, the time lost
+per move, for the risky increment and the time-trouble message.</p>
 <h2 id="chapter-time-and-parallelism-search-start-shortcuts">Search start shortcuts</h2>
 <p>Before iterative deepening, <code>searchDriver()</code> can bypass the search:</p>
 <ul>
@@ -6020,10 +6109,30 @@ best-effort behavior, not a proof against flagging.</p>
   has castling rights, play the first king step of a fixed list (e2, d1, f1, d2,
   f2 for White) found in the pseudo-legal move list. Legality is not checked,
   so this joke option can in principle step into check.</li>
-<li><code>Level == 0</code>, <code>p.halfmoves &lt; RandomPly</code> (default 0) or
-  <code>currentMoveMs &lt;= msecMinimal</code> (20 ms): play <code>randomMover()</code>'s random legal
-  move. The last condition is how extreme time trouble is handled.</li>
+<li><code>Level == 0</code> or <code>p.halfmoves &lt; RandomPly</code> (default 0): play
+  <code>randomMover()</code>'s random legal move. Lack of time never selects it: with
+  less than 20 ms the engine still plays a short real search.</li>
+<li>Panic (<code>TimeMan::panic</code>, main worker of a game search with a known clock):
+  play an instant move without searching, the TT move if any, else the best
+  legal move according to the usual move ordering (good captures, killers,
+  history). See <a href="#chapter-time-and-parallelism-panic-mode">panic mode</a>.</li>
 </ul>
+<h3 id="chapter-time-and-parallelism-panic-mode">Panic mode</h3>
+<p>When the clock is too short for even the smallest search, an instant move
+gives the best chance not to flag and leaves the opponent to spend its own
+clock. <code>getNextMSecPerMove()</code> decides it after the allocation:</p>
+<pre><code class="language-text">panic = remaining clock &lt; panicFactor * (searchCostEstimate + lagEstimate)     (panicFactor = 2)
+</code></pre>
+<p><code>searchCostEstimate</code> is the measured duration of a search given the smallest
+budget (<code>msecMinimalSearch</code>), depth 1 and thread wake-up included: it follows
+a longer duration at once and forgets a shorter one by 10% per measure,
+starting from 5 ms; panic moves are not measured. <code>lagEstimate</code> is the lag
+measured from the clocks (see protocol inputs), which also contains the
+protocol processing, so the threshold is about 10 ms with a local GUI and one
+thread, more with many threads or a slow GUI. Both estimates are reset by a
+new game. An instant move costs only the lag, so the clock stops draining
+except through the lag: without lag, a game without increment does not
+flag, while a lag larger than the remaining clock cannot be avoided.</p>
 <h2 id="chapter-time-and-parallelism-adjusting-time-during-search">Adjusting time during search</h2>
 <p><code>getCurrentMoveMs()</code> returns <code>INFINITETIME</code> while the main worker is pondering
 or analysing. Otherwise, only when a remaining clock is known
@@ -6062,7 +6171,7 @@ or analysing. Otherwise, only when a remaining clock is known
 only when no emergency extended the time, so the factors are never multiplied
 together. Then, for every control:</p>
 <pre><code class="language-cpp">ret = std::min(TimeMan::maxTime, static_cast&lt;TimeType&gt;(static_cast&lt;float&gt;(ret) * MoveDifficultyUtil::variabilityFactor())); // inside [0.5 .. 2]
-return std::max(ret, static_cast&lt;TimeType&gt;(20)); // if not much time left, let's try something ...;
+return std::max(ret, TimeMan::msecMinimalSearch); // if not much time left, let's try something ...;
 </code></pre>
 <p>Consequences: booming's factor 1 can still <em>reduce</em> the allocation through the
 one-fifth-of-clock cap; the final floor can exceed <code>maxTime</code>; and because the
@@ -6217,7 +6326,7 @@ with <code>min(maxNodes, 1024)</code> when a node limit is set and 1024 otherwis
    stopFlag = true;
    ...
 }
-if (getTimeDiff(startTime) &gt; getCurrentMoveMs()) {
+if (getData().depth &gt; 0 &amp;&amp; getTimeDiff(startTime) &gt; getCurrentMoveMs()) {
    stopFlag = true;
    ...
 }
@@ -6230,7 +6339,11 @@ when <code>ThreadPool::stop()</code> sets their flag.</p>
 <p>Qsearch checks <code>stopFlag</code> but does not sample elapsed time, so a large qsearch
 excursion delays detection. The driver also checks the node limit after each
 depth. <code>TimeMan::maxNodes</code> is zeroed during depth 1 and restored afterwards on
-the main process, so at least one iteration always completes.</p>
+the main process, and the time stop is only taken once an iteration has
+completed (<code>getData().depth &gt; 0</code>), so at least one iteration always completes
+and there is always a move to play, even with an empty clock. Depth 1 with
+quiescence takes a few milliseconds at most; a <code>stop</code> command from the GUI is
+still obeyed at once.</p>
 <p><code>Clock</code> is <code>std::chrono::system_clock</code>, not <code>steady_clock</code>, so a wall-clock
 adjustment during a search can distort the measured elapsed time.</p>
 <p>During pondering and analysis the allocation is infinite. If such a search
@@ -6423,7 +6536,7 @@ version, commit and an optional <code>-dirty</code> marker) gets a <code>_&lt;N&
 <h2 id="chapter-time-and-parallelism-worked-sudden-death-allocation">Worked sudden-death allocation</h2>
 <p>Assume remaining clock 60000 ms, increment 500 ms, starting material,
 <code>halfmoves = 1</code>, no pondering correction, zero processing overhead and
-<code>MinMoveOverHead</code> no greater than 600 ms. This is non-risky:</p>
+<code>MinMoveOverHead</code> (and measured lag) no greater than 600 ms. This is non-risky (<code>w = 1</code>):</p>
 <pre><code class="language-text">margin = min(3000, 0.01*60000) = 600
 gameLengthContrib = int(min(15, 1/10)) = 0
 gamePhaseContrib = int((1-1)*15) = 0
@@ -6479,7 +6592,7 @@ control again every <code>movesInTC</code> engine moves.</p>
 </table>
 <p>The spend policy says how much of the allocation the simulated search really
 uses, mimicking <code>Searcher::getCurrentMoveMs()</code>: every value is capped by the
-hard limit <code>maxTime</code> and floored at 20 ms.</p>
+hard limit <code>maxTime</code> and floored at <code>msecMinimalSearch</code> (2 ms).</p>
 <table>
 <thead>
 <tr>
@@ -6508,22 +6621,32 @@ hard limit <code>maxTime</code> and floored at 20 ms.</p>
 </table>
 <p><code>ponder=1</code> sets the main worker's <code>isPondering</code> flag, so the 1.5 pondering
 correction is applied; ponder hits are not simulated, so no time is gained
-back. The GUI lag is subtracted from the clock after each move;
-<code>MinMoveOverHead</code> (<code>-moveOverHead &lt;ms&gt;</code>) sets the minimum margin as in play.
-The game ends after the given number of engine moves, at the end of the random
-game, or at move 300; random games are usually much longer than real ones.</p>
-<p>Each engine move prints the moves until the next control, the remaining clock,
-the target time, the hard limit <code>maxTime</code> and the time spent. The summary
-reports the engine moves played, the total time spent, the lowest remaining
-clock, and how many moves would flag if the hard limit were fully used
-(including GUI lag). The command exits with status 1 when the clock runs out,
-so a script or a pytest case detects it.</p>
-<pre><code class="language-sh">minic -timeTest 60000 500           # 1 min + 0.5 s sudden death
-minic -timeTest 300000 0 40         # XBoard: 40 moves in 5 min, repeating
-minic -timeTest 300000 0 40 0 uci   # same control, UCI movestogo
-minic -timeTest 1000 0 -1 0 fixed   # 1 s per move
-minic -timeTest 180000 2000 -1 0 auto 0 burst        # 3 + 2 with emergencies
-minic -timeTest 60000 500 -1 100 -moveOverHead 150   # GUI lag covered by the margin
+back. The GUI lag is subtracted from the clock after each move. The simulation
+feeds the same measurements as the search driver (<code>lastThinkMs</code> after each
+move), so the measured lag raises the margin, the short-search cost is
+estimated and panic moves are played as in a real game; <code>MinMoveOverHead</code>
+(<code>-moveOverHead &lt;ms&gt;</code>) sets the minimum margin. A panic move costs only the
+lag. The game ends after the given number of engine moves, at the end of the
+random game, or at move 300; random games are usually much longer than real
+ones.</p>
+<p>The output follows the usual developer-tool logging levels: the header and
+the summary are <code>logInfoPrio</code> messages (shown with <code>-minOutputLevel 3</code>), the
+per-move table is <code>logInfo</code> (<code>-minOutputLevel 2</code>). Each engine move shows the
+moves until the next control, the remaining clock, the target time, the hard
+limit <code>maxTime</code> and the time spent (0 for a panic move). The summary reports
+the engine moves played, the total time spent, the lowest remaining clock, how
+many moves would flag if the hard limit were fully used (including GUI lag),
+the measured lag, and the moves searched with less than 20 ms and the panic
+moves with the first of each. Whatever the output level, the command exits
+with status 1 when the clock runs out, so a script or a pytest case detects
+it.</p>
+<pre><code class="language-sh">minic -timeTest 60000 500 -minOutputLevel 2           # 1 min + 0.5 s sudden death, every move
+minic -timeTest 300000 0 40 -minOutputLevel 3         # XBoard: 40 moves in 5 min, summary only
+minic -timeTest 300000 0 40 0 uci -minOutputLevel 3   # same control, UCI movestogo
+minic -timeTest 1000 0 -1 0 fixed -minOutputLevel 3   # 1 s per move
+minic -timeTest 180000 2000 -1 0 auto 0 burst -minOutputLevel 3   # 3 + 2 with emergencies
+minic -timeTest 15000 0 -1 0 auto 0 target 300 -minOutputLevel 3  # 15 s without increment: short searches, then panic moves
+minic -timeTest 60000 500 -1 100 -minOutputLevel 3   # 100 ms GUI lag, measured and covered by the margin
 </code></pre>
 <h3 id="chapter-time-and-parallelism-exploring-with-toolstimemantc_sweeppy">Exploring with <code>Tools/timeman/tc_sweep.py</code></h3>
 <p>The script runs many random games per scenario in parallel (with
@@ -6548,7 +6671,7 @@ seconds), <code>40/900</code> or <code>40/900+1</code> (repeating) and <code>fix
 </tr>
 <tr>
 <td><code>overhead TC --lag MS</code></td>
-<td>Smallest <code>MinMoveOverHead</code> that never flags.</td>
+<td>Smallest <code>MinMoveOverHead</code> that never flags (the measured lag usually makes the default enough).</td>
 </tr>
 <tr>
 <td><code>consistency</code></td>
@@ -6557,7 +6680,7 @@ seconds), <code>40/900</code> or <code>40/900+1</code> (repeating) and <code>fix
 </tbody>
 </table>
 <p>The statistics are: flagged games, moves where the hard limit would flag,
-lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
+moves searched with less than 20 ms and panic moves with the first of each, lowest clock, clock left at engine moves 20, 40 and 60 (in % of the base
 time), clock left when a repeating control ends, and the largest ratio
 between two consecutive targets. The pytest <code>time_*</code> cases run a few of these
 scenarios and only check that the clock never runs out.</p>
@@ -6570,21 +6693,30 @@ scenarios and only check that the clock never runs out.</p>
 <li><strong>Repeating controls</strong> end each control with about the dynamic margin left
   (for example 233 ms for 40/900), as intended.</li>
 <li><strong>Without increment</strong>, sudden death keeps about 25% of the clock at move 40
-  and 12% at move 60, but a game longer than about 150 moves eventually flags:
-  the allocation decays geometrically with the 28-move risky horizon, then the
-  20 ms floor drains the rest. Games of a realistic length never flag.</li>
-<li><strong>GUI lag needs <code>MinMoveOverHead</code> &gt;= lag.</strong> With a 100 ms lag, 60+0.6,
-  180+2 and 600+5 flag in 90 to 100% of the games with the default 50 ms
-  margin, and never with a 100 ms margin. No margin helps when the lag eats the
-  whole increment: 15+0.1 with a 100 ms lag flags anyway.</li>
-<li><strong>The risky-increment switch is abrupt.</strong> For a 10 s base, an increment of
-  19 ms gives 353 ms on the first move and keeps 29% of the clock at move 40;
-  20 ms gives 636 ms and only 4% at move 40.</li>
-<li><strong>Repeating controls count one increment too many.</strong> The repeating and
-  moves-to-go formulas add <code>k * increment</code> for the <code>k</code> moves left in the
-  control, although the increment of a move is only received after it. On the
-  last move of a control the target can exceed the clock; the hard limit
-  (<code>clock - margin</code>), applied by <code>getCurrentMoveMs()</code>, prevents the flag.</li>
+  and 12% at move 60. The allocation decays geometrically with the 28-move
+  risky horizon: it falls under 20 ms (the <code>moves &lt;20ms</code> statistic) around
+  engine move 48 at 3+0, 93 at 15+0 and 131 at 60+0, where the engine keeps
+  searching with a few milliseconds (<code>msecMinimalSearch</code>). Panic moves (the
+  <code>panic moves</code> statistic) only start around move 170 to 250, and without lag
+  these controls do not flag.</li>
+<li><strong>With lag and without increment, the flag is delayed, not avoided.</strong> Each
+  move costs its allocation plus the lag, and the lag reserve <code>R</code> keeps clock
+  for it. In the random games, the median flag is around engine move 42 at
+  3+0 with a 50 ms lag, 88 at 15+0 and 126 at 60+0; 60+0 with a 20 ms lag
+  does not flag within 150 moves. A long enough game without increment still
+  flags: the lag of every move has to be paid from a clock that is never
+  refilled.</li>
+<li><strong>The margin must cover the GUI lag</strong>, which is why the lag is measured
+  (see protocol inputs). With a 100 ms lag and the default 50 ms
+  <code>MinMoveOverHead</code>, 60+0.6, 180+2 and 600+5 do not flag because the margin
+  follows <code>1.5 * lagEstimate</code>. No margin helps when the lag eats the whole
+  increment: 15+0.1 with a 100 ms lag flags anyway.</li>
+<li><strong>The risky-increment switch is continuous.</strong> For a 10 s base, increments of
+  19, 20, 21, 30 and 50 ms give 353, 353, 362, 463 and 663 ms on the first
+  move.</li>
+<li><strong>The last move of a repeating control</strong> stays within the clock (for
+  40/7200+30, 210 s for 212 s left), because only the <code>k-1</code> increments
+  received before the control ends are counted.</li>
 </ul>
 <h2 id="chapter-time-and-parallelism-measuring-a-timing-change">Measuring a timing change</h2>
 <p>Use both fixed-node/fixed-depth searches and real time controls. The former
@@ -6741,7 +6873,7 @@ coefficient it needs, <code>ownThreatCoeff</code>, is also commented out in both
 <p><strong>Enable.</strong> Uncomment the coefficient declaration and definition
 (<code>{ {0, 0}, {256, 256}, {64, 64}, {0, 0}, {0, 0}, {2, 2}, "ownThreat" }</code>) and
 the block, then rebuild. <strong>Caveat:</strong> the block tests <code>evalScore</code>, while the
-neighbouring active heuristics now use <code>pruningEval</code>, the eval with correction
+neighbouring active heuristics use <code>pruningEval</code>, the eval with correction
 history applied. Bring it in line before testing. It also shares the
 <code>sid_threatsPruning</code> counter with the active threat pruning.</p>
 <h3 id="chapter-disabled-features-probcut-side-effects">ProbCut side effects</h3>
@@ -7374,13 +7506,19 @@ over 8 plies.</p>
 <p><strong>Caveats.</strong>
 - The <code>config.hpp</code> comment mentions "depth/volatility/tt/node-type". The key
   actually has no volatility component; depth only enters through the ramp.
-- <code>pvs</code> calls <code>horizonCorrection</code> only when <code>evalScoreIsHashScore</code> is false,
-  and passes <code>evalScore</code> as <code>ttRefScore</code>. At that point <code>evalScore</code> equals the
-  raw static score, so at probe time the "TT disagreement" bucket measures
-  <code>|staticScore - correctedStaticScore|</code>, i.e. the size of the pawn plus non-pawn
-  correction. Updates, by contrast, pass the possibly TT-derived <code>evalScore</code>.
-  Probe and update contexts can therefore differ. Check this before judging
-  the idea from match results.
+- <code>pvs</code> calls <code>horizonCorrection</code> only when <code>evalScoreIsHashScore</code> is false (a
+  TT search score is never corrected) and passes <code>evalScore</code> as <code>ttRefScore</code>.
+  Without TT entry the disagreement bucket is 0. With one, <code>evalScore</code> is the
+  TT eval field <code>e.e</code>: the raw static eval for eval-only entries (the bucket is
+  then the size of the pawn plus non-pawn correction), or a search score
+  stored by a cutoff or a final write (see the
+  <a href="#chapter-tables-and-history-the-evaluation-field-caveat">evaluation-field caveat</a>),
+  a real disagreement with the TT. Updates pass the same <code>evalScore</code>, which may
+  also be the TT search score: nodes using a TT score are not corrected but
+  still feed the table. Probe and update thus measure the same idea, the TT
+  opinion against the corrected eval, from slightly different TT fields. If the
+  eval field ever becomes strictly the raw static eval, pass the TT search
+  score explicitly to keep this meaning.
 - Its clamp <code>correctionHistoryMaxHorizon</code> (24) is a tuning option only in
   <code>WITH_SEARCH_TUNING</code> builds.</p>
 <h2 id="chapter-disabled-features-time-management-threads-and-distributed-search">Time management, threads and distributed search</h2>
@@ -7736,8 +7874,9 @@ surrounding code changed after them. A sound procedure, also described in
    search statistics) or add one.</li>
 <li><strong>Correctness first.</strong> Build, run <code>pytest -q -s Test/test.py</code> (perft, SEE,
    eval, KPK, UCI smoke tests) after <code>make dist</code>. For anything touching
-   indices, run a debug or sanitizer build (<code>Tools/build/dosanitize</code>). The LMP
-   index above was an example of a latent out-of-bounds access, now clamped.</li>
+   indices, run a debug or sanitizer build (<code>Tools/build/dosanitize</code>): a
+   re-enabled producer can shift an index, as <code>depthCorrection</code> does for the
+   LMP table above.</li>
 <li><strong>Fixed-node comparison.</strong> Compare <code>bench</code> node counts and fixed-node
    matches. This isolates the effect on search shape from speed effects.</li>
 <li><strong>Timed matches.</strong> Only then play time-controlled games (short and longer
@@ -7982,7 +8121,7 @@ in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/cli.cpp"
 <tr>
 <td><code>-timeTest</code></td>
 <td><code>[initial ms=50000] [increment=0] [moves in TC=-1] [GUI lag=0] [mode=auto\|xboard\|uci\|fixed] [ponder=0] [spend=target\|max\|burst\|vary] [max engine moves=300]</code></td>
-<td>Simulate time allocation over a game for every control type; exits with status 1 if the clock runs out (see <a href="#chapter-time-and-parallelism-simulating-a-time-control--timetest">simulating a time control</a> and <code>Tools/timeman/tc_sweep.py</code>).</td>
+<td>Simulate time allocation over a game for every control type (summary with <code>-minOutputLevel 3</code>, every move with <code>-minOutputLevel 2</code>); exits with status 1 if the clock runs out (see <a href="#chapter-time-and-parallelism-simulating-a-time-control--timetest">simulating a time control</a> and <code>Tools/timeman/tc_sweep.py</code>).</td>
 </tr>
 <tr>
 <td><code>-selfplay</code></td>
@@ -8005,7 +8144,7 @@ in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/cli.cpp"
 <pre><code class="language-sh">Dist/Minic3/minic_dev_linux_x64 -perft start 6
 Dist/Minic3/minic_dev_linux_x64 -analyze &quot;r1bqkb1r/pp3ppp/1np1pn2/6N1/2BP4/8/PPP1QPPP/R1B1K1NR w KQkq - 1 1&quot; 20
 Dist/Minic3/minic_dev_linux_x64 -see start e2e4 0
-Dist/Minic3/minic_dev_linux_x64 -timeTest 60000 500 -1 0
+Dist/Minic3/minic_dev_linux_x64 -timeTest 60000 500 -1 0 -minOutputLevel 3
 </code></pre>
 <p>A FEN argument is checked against a regular expression before <code>readFEN()</code>;
 a malformed one is reported and the command does nothing. Protocol and
@@ -9747,7 +9886,7 @@ $$</div>
 </tr>
 <tr>
 <td>Minimum time floor</td>
-<td>Best-effort lower allowance, normally 20 ms, which can exceed tiny remaining/max budgets.</td>
+<td>Best-effort lower allowance of a search, <code>msecMinimalSearch</code> = 2 ms, which can exceed tiny remaining/max budgets; the engine never plays a random move for lack of time.</td>
 </tr>
 <tr>
 <td>Allocation horizon</td>
@@ -9755,7 +9894,7 @@ $$</div>
 </tr>
 <tr>
 <td>Risky situation</td>
-<td>Small/missing increment triggers the conservative timing branch.</td>
+<td>An increment of at most 20 ms (or none) is ignored and the sudden-death horizon is 28 moves; between 20 and 40 ms the allocation blends progressively into the normal branch.</td>
 </tr>
 <tr>
 <td>Forced move</td>
@@ -9794,12 +9933,20 @@ $$</div>
 <td>Stop iterating when <code>elapsed * 1.2 * EBF</code> exceeds the adjusted allowance (dynamic clocks only); a prediction, not a measured future duration.</td>
 </tr>
 <tr>
+<td>Panic move</td>
+<td>Instant move without search (TT move or best ordered move) when the clock is below twice the measured short-search cost plus lag.</td>
+</tr>
+<tr>
+<td>Measured lag</td>
+<td>Clock time charged outside the search, deduced from consecutive engine clocks; it raises the minimum margin above <code>MinMoveOverHead</code> and, without increment, is reserved for the next 28 moves (lag reserve).</td>
+</tr>
+<tr>
 <td>Hard limit</td>
 <td><code>timeCheck()</code> raises the stop flag once elapsed time exceeds the adjusted allowance, aborting the unfinished iteration.</td>
 </tr>
 <tr>
 <td>Pondering correction</td>
-<td>Factor 1.5 applied to moves-to-go and sudden-death allocations when the main worker's <code>isPondering</code> flag is still set from the previous search, otherwise 1.</td>
+<td>Factor 1.5 applied to repeating, moves-to-go and sudden-death allocations when the main worker's <code>isPondering</code> flag is still set from the previous search, otherwise 1.</td>
 </tr>
 <tr>
 <td>Pondering</td>
