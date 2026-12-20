@@ -1970,7 +1970,7 @@ enable every available branch.</p>
 </tr>
 <tr>
 <td>Numeric parameters</td>
-<td><code>SearchConfig</code> variables declared <code>CONST_SEARCH_TUNING</code>: <code>const</code> normally, mutable and (almost all) registered as UCI options when <code>WITH_SEARCH_TUNING</code> is defined in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp">config.hpp</a>; <code>ttMaxFiftyValideDepth</code> is never registered. <code>lmpLimit</code>/<code>lmpMaxDepth</code> are plain <code>const</code> and never options.</td>
+<td><code>SearchConfig</code> variables declared <code>CONST_SEARCH_TUNING</code>: <code>const</code> normally, mutable and (almost all) registered as UCI options when <code>WITH_SEARCH_TUNING</code> is defined in <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp">config.hpp</a>; <code>ttMaxFiftyValideDepth</code> and <code>lmrLateExtensionMargin</code> are never registered. <code>lmpLimit</code>/<code>lmpMaxDepth</code> are plain <code>const</code> and never options.</td>
 <td>Tuning build, or edit searchConfig.cpp.</td>
 </tr>
 <tr>
@@ -2325,7 +2325,8 @@ captures stay in <code>moves</code> and keep their scores in the main loop.</p>
 <p><code>doIID</code> is false. If enabled, a node with no valid TT move at a PV node with
 <code>d &gt;= 7</code> (<code>iidMinDepth</code>) or a cut node with <code>d &gt;= 10</code> (<code>iidMinDepth2</code>) would run
 <code>pvs&lt;pvnode&gt;(alpha, beta, p, d / 2, ...)</code> on the same position, re-read the TT
-entry, refresh the TT flags and possibly the TT score substitution.</p>
+entry, refresh the TT flags and possibly the TT score substitution.
+<code>iidMinDepth3</code> is declared but unused.</p>
 <h2 id="chapter-search-policy-reference-three-move-search-paths">Three move-search paths</h2>
 <table>
 <thead>
@@ -2729,7 +2730,7 @@ pvsData.capHistoryPruning = SearchConfig::doCapHistoryPruning &amp;&amp; pvsData
 <li><code>skipCap &amp;&amp; isPrunableBadCap</code>: skip.</li>
 <li>If <code>isPrunableStdNoCheck</code>:
    - <code>futility</code>: set <code>skipQuiet</code>, skip;
-   - <code>lmp &amp;&amp; n &gt; lmpLimit[improving][min(d + depthCorrection, lmpMaxDepth)]</code>: set <code>skipQuiet</code>, skip;
+   - <code>lmp &amp;&amp; n &gt; lmpLimit[improving][d + depthCorrection]</code>: set <code>skipQuiet</code>, skip;
    - <code>historyPruning &amp;&amp; s &lt; historyPruningCoeff.threshold(d, g, improving, cutNode)</code>:
      set <code>skipQuiet</code>, skip;
    - <code>CMHPruning &amp;&amp; isCMHBad(..., CMHMargin = -256)</code>: skip this move only
@@ -2929,12 +2930,12 @@ node-level pruning returns, multi-cut and a TT-move cutoff do not.</p>
 <tr>
 <td><code>depthCorrection</code></td>
 <td>Emergency flags forced false, asymmetry and situation terms 0</td>
-<td>Would shift the LMP index; the index is clamped to <code>lmpMaxDepth</code>, so re-enabling cannot read past <code>lmpLimit</code>.</td>
+<td>Would shift the LMP index. <code>lmpLimit</code> has 11 columns, so a correction of 1 at depth 10 would index out of bounds: clamp the index before re-enabling.</td>
 </tr>
 <tr>
 <td>Partial sorting off</td>
-<td><code>USE_PARTIAL_SORT</code> is defined</td>
-<td>Undefining it uses a full sort of the move list (<code>ms.scoreAndSort(moves)</code>) with the same scoring.</td>
+<td><code>USE_PARTIAL_SORT</code> is defined; the alternative <code>pvs()</code> branch calls <code>MoveSorter::scoreAndSort(moves)</code> without a sorter object</td>
+<td>Needs fixing before disabling partial sorting.</td>
 </tr>
 <tr>
 <td>Horizon correction</td>
@@ -2945,6 +2946,11 @@ node-level pruning returns, multi-cut and a TT-move cutoff do not.</p>
 <td>Beta-cut statistics</td>
 <td><code>WITH_BETACUTSTATS</code> undefined</td>
 <td>Statistics only, via <code>updateStatBetaCut()</code>.</td>
+</tr>
+<tr>
+<td>Unused parameters</td>
+<td><code>nullMoveMargin2</code>, <code>iidMinDepth3</code> (tuning options) and <code>lmrLateExtensionMargin</code> (not even an option)</td>
+<td>Declared but read nowhere.</td>
 </tr>
 <tr>
 <td>Eligibility tweaks</td>
@@ -3420,9 +3426,9 @@ engine-wide inventory, with enabling instructions, is
 </table>
 <p><code>USE_PARTIAL_SORT</code> is defined in
 <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/config.hpp">config.hpp</a>.
-Undefining it selects the full-sort branch of the <code>pvs()</code> move loop, which
-builds the same <code>MoveSorter</code> (same TT entry and refutation) and calls
-<code>ms.scoreAndSort(moves)</code>, so the two picking strategies can be compared.</p>
+The alternative full-sort branch of the <code>pvs()</code> move loop calls
+<code>MoveSorter::scoreAndSort(moves)</code>, a non-static member, without a sorter
+object, so undefining the macro requires fixing that branch first.</p>
 <h2 id="chapter-move-ordering-ordering-score-as-a-selectivity-input">Ordering score as a selectivity input</h2>
 <p>The move-score value is packed above the 16-bit identity. A root-best or TT
 bonus changes where a move is picked; killer matching changes whether generic
@@ -4378,6 +4384,11 @@ chapter; the evaluation-related items are:</p>
 <td>UCI <code>StyleForwardness</code>.</td>
 </tr>
 <tr>
+<td>Pawn-structure style</td>
+<td><code>stylePawnStruct</code> is read but has no UCI option, so it stays 50.</td>
+<td>Source edit.</td>
+</tr>
+<tr>
 <td><code>forbidNNUE()</code></td>
 <td>Its opposite-bishop rule is commented out; it always returns false.</td>
 <td>Uncomment the rule (runtime <code>forceNNUE</code> still overrides it).</td>
@@ -5091,6 +5102,7 @@ chapter:</p>
 <li>The complexity group is multiplied by 0 at the default <code>StyleComplexity</code> 50,
   and forwardness is skipped while <code>StyleForwardness</code> is 50 (both disabled by
   default, enabled through those UCI options).</li>
+<li><code>stylePawnStruct</code> is used by the style scaling but has no UCI option.</li>
 <li><code>scalingFactorQueenNoQueenSlope</code> is tuned to 0, so the queen-versus-no-queen
   scale ignores the minor-piece count.</li>
 <li>The <code>Ter_Draw</code> classification is handled but never assigned; material draws
@@ -6158,8 +6170,8 @@ booming/moobing expression commented out; and the LMR toggle
 <code>enableReduceLessOnEmergencyDefence</code> is <code>false</code>. They are disabled by default.
 Re-enabling the depth correction means restoring the commented expressions;
 note that <code>depthCorrection</code> is added to the depth index of <code>lmpLimit</code>, whose
-second dimension has <code>lmpMaxDepth + 1 = 11</code> entries; the index is clamped to
-<code>lmpMaxDepth</code>, so a correction of 1 at depth 10 reuses the last entry. See
+second dimension has <code>lmpMaxDepth + 1 = 11</code> entries, so a correction of 1 at
+depth 10 would index past the table. See
 <a href="#chapter-disabled-features-iteration-emergency-and-game-history-depth-corrections">disabled features</a>.</p>
 <h2 id="chapter-time-and-parallelism-iterative-deepening-and-aspiration-windows">Iterative deepening and aspiration windows</h2>
 <p><em>Iterative deepening</em> searches depth 1, then 2, 3, and so on. A finished depth
@@ -6550,7 +6562,7 @@ by <code>iirReduction</code> when there is no TT hit at <code>depth &gt;= iirMin
 - IID runs after IIR, so <code>iidMinDepth</code> (7, PV nodes) and <code>iidMinDepth2</code> (10,
   cut nodes) are compared with the already-reduced depth.
 - Both IID and IIR increment the same <code>sid_iid</code> counter.
-- <code>iidMinDepth</code> and <code>iidMinDepth2</code> are only read by this disabled block.
+- <code>iidMinDepth3</code> (3) is defined and registered as a tuning option, but no code reads it.
 - After the internal search, the block refreshes TT-derived flags and possibly
   <code>evalScore</code>/<code>pruningEval</code>. A re-enabled IID therefore also changes the
   pruning inputs for the rest of the node.</p>
@@ -6876,7 +6888,11 @@ enabled terms are <code>StdBaseLMRReduction</code>, <code>StdNotImprovingReducti
 </tr>
 </tbody>
 </table>
-<p><code>probCutThreshold</code> and <code>randomAggressiveReductionFactor</code> exist only as
+<p>Also, <code>nullMoveMargin2</code> (0) and <code>lmrLateExtensionMargin</code> (64) are defined in
+<a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/searchConfig.cpp">searchConfig.cpp</a>
+but no search code reads them. Only <code>nullMoveMargin2</code> is registered as a
+tuning option; changing it has no effect.
+<code>probCutThreshold</code> and <code>randomAggressiveReductionFactor</code> exist only as
 commented declarations.</p>
 <h3 id="chapter-disabled-features-iteration-emergency-and-game-history-depth-corrections">Iteration-emergency and game-history depth corrections</h3>
 <p><strong>Idea.</strong> Two "this position is unstable" signals exist:</p>
@@ -6909,14 +6925,14 @@ From <code>Searcher::pvs</code>:</p>
    const DepthType depthCorrection = emergencyDepthCorrection || asymetryDepthCorrection || situationDepthCorrection;
 </code></pre>
 <p><code>depthCorrection</code> has one consumer: the LMP index
-<code>SearchConfig::lmpLimit[pvsData.improving][min(depth + depthCorrection, lmpMaxDepth)]</code>. A
+<code>SearchConfig::lmpLimit[pvsData.improving][depth + depthCorrection]</code>. A
 non-zero correction would allow more quiet moves before late move pruning.
 <code>pvsData.isBoomingAttack</code>, <code>isBoomingDefend</code>, <code>isMoobingAttack</code> and
 <code>isMoobingDefend</code> are computed at each node but read nowhere else.</p>
 <p><strong>Caveat.</strong> <code>lmpLimit</code> has <code>lmpMaxDepth + 1</code> = 11 columns and LMP is active
-for <code>depth &lt;= lmpMaxDepth</code> (10). The lookup clamps <code>depth + depthCorrection</code>
-to <code>lmpMaxDepth</code>, so a correction of 1 at depth 10 reuses the last column
-instead of reading past the table.</p>
+for <code>depth &lt;= lmpMaxDepth</code> (10). With <code>depthCorrection == 1</code> at depth 10 the
+index would be 11, <strong>out of bounds</strong>. Clamp the index before you re-enable any
+of these corrections.</p>
 <h3 id="chapter-disabled-features-danger-based-pruning-thresholds">Danger-based pruning thresholds</h3>
 <p><code>evalData.danger</code> (king-attack pressure) is computed at every node. Its
 per-color values do feed the SEE pruning margins (<code>dangerGoodAttack -
@@ -7113,11 +7129,12 @@ so 50 gives 1 and those terms keep their tuned weight. Forwardness is
 skipped completely unless <code>styleForwardness != 50</code> (<code>withForwadness</code>).</p>
 <p><strong>Enable.</strong> UCI options <code>StyleComplexity</code>, <code>StyleForwardness</code>, and also
 <code>StyleAttack</code>, <code>StyleDevelopment</code>, <code>StyleMaterial</code>, <code>StyleMobility</code>,
-<code>StylePawnStruct</code>, <code>StylePositional</code>, all 0..100.</p>
+<code>StylePositional</code>, all 0..100.</p>
 <p><strong>Caveats.</strong>
+- <code>stylePawnStruct</code> is read by <code>eval()</code> but has <strong>no</strong> UCI option or
+  command-line key, so it stays 50 without a source edit.
 - <code>DynamicConfig::stylized</code> is recomputed by <code>EvalFeatures::callBack()</code> and
-  read nowhere; it is kept for a possible future shortcut when every style
-  value is neutral.
+  read nowhere.
 - Style only affects the HCE path. When NNUE evaluates the position, it has no
   effect. Details:
   <a href="#chapter-classical-evaluation-reference-style-initiative-and-final-scaling">style, initiative and final scaling</a>.</p>
@@ -7571,7 +7588,7 @@ surrounding code changed after them. A sound procedure, also described in
 <li><strong>Correctness first.</strong> Build, run <code>pytest -q -s Test/test.py</code> (perft, SEE,
    eval, KPK, UCI smoke tests) after <code>make dist</code>. For anything touching
    indices, run a debug or sanitizer build (<code>Tools/build/dosanitize</code>). The LMP
-   index above was an example of a latent out-of-bounds access, now clamped.</li>
+   index above is an example of a latent out-of-bounds access.</li>
 <li><strong>Fixed-node comparison.</strong> Compare <code>bench</code> node counts and fixed-node
    matches. This isolates the effect on search shape from speed effects.</li>
 <li><strong>Timed matches.</strong> Only then play time-controlled games (short and longer
@@ -7847,10 +7864,6 @@ for <code>bestmove</code> before sending <code>quit</code>. A rapidly piped
 <code>go ... / wait / quit</code> sequence is not a general synchronization contract.
 Exercise multiple threads, MultiPV, stop/ponder, root histories and legal
 bestmove/PV application as appropriate.</p>
-<p>End of standard input is treated as <code>quit</code> by both protocol loops
-(<code>COM::readLine()</code>): when a GUI disappears or a piped script ends, the engine
-stops any running search and shuts down normally instead of spinning on empty
-input.</p>
 <h2 id="chapter-development-runtime-options-and-their-registration">Runtime options and their registration</h2>
 <p>A runtime option is a <code>DynamicConfig</code> global, declared in
 <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/dynamicConfig.hpp">dynamicConfig.hpp</a>, given its default in
