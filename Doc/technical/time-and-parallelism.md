@@ -67,6 +67,7 @@ an almost empty clock:
 | Hard limit | `maxTime = min(clock - margin, 7 * target)` | Caps every in-search time extension (emergency, booming, variability). |
 | Search floor | `msecMinimalSearch` = 2 ms | With little clock the engine still searches a few milliseconds; it never plays a random move for lack of time. |
 | First iteration | `timeCheck()` | The time stop waits for a completed iteration, so there is always a move to play. |
+| No completed iteration | `searchDriver()`, `instantMove()` | A search stopped from outside before its first iteration (`stop` or `?` right after `go`, early ponder miss) plays the best ordered legal move instead of none. |
 | Panic | `TimeMan::panic`, `instantMove()` | Below twice the cost of a short search plus the lag, an instant move without search (TT move or best ordered move), see [panic mode](#panic-mode). |
 
 [`-timeTest` and `Tools/timeman/tc_sweep.py`](#simulating-a-time-control--timetest)

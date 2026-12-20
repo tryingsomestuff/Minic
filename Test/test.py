@@ -2,6 +2,7 @@ import subprocess
 import os
 import sys
 import pytest
+import re
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 EXE = DIR + '/../Tourney/minic_dev_linux_x64'
@@ -163,3 +164,18 @@ def test_xboard_analysis(input, ranks):
     assert completed_process.returncode == 0
     assert "Bad move" not in out
     assert len(moves) == 1 and moves[0][1] in ranks
+
+# The engine always answers with a legal move when one exists (even when stopped before its first
+# iteration), and with the result when none exists in XBoard.
+@pytest.mark.parametrize("input,args,pattern", [
+    pytest.param(b"uci\nposition startpos\ngo infinite\nstop\nwait\nquit\n", ["-uci"], r"^bestmove [a-h][1-8][a-h][1-8]", id="uci_early_stop_test"),
+    pytest.param(b"xboard\nprotover 2\nnew\ngo\n?\nwait\nquit\n", ["-xboard"], r"^move [a-h][1-8][a-h][1-8]", id="xboard_move_now_test"),
+    pytest.param(b"xboard\nprotover 2\nnew\nforce\nsetboard 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1\ngo\nwait\nquit\n", ["-xboard"], r"^1-0 \{White mates\}", id="xboard_mated_test"),
+    pytest.param(b"xboard\nprotover 2\nnew\nforce\nsetboard 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1\ngo\nwait\nquit\n", ["-xboard"], r"^1/2-1/2 \{Stalemate\}", id="xboard_stalemate_test"),
+])
+def test_protocol_answer(input, args, pattern):
+    completed_process = run_program(input, args)
+    out = completed_process.stdout.decode('utf-8')
+    print(out)
+    assert completed_process.returncode == 0
+    assert re.search(pattern, out, re.MULTILINE)

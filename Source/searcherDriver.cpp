@@ -432,6 +432,13 @@ void Searcher::searchDriver(bool postMove) {
 
 pvsout:
 
+   // stopped before the first iteration completed ("stop" or "?" right after "go", early ponder miss...): still play
+   // a legal move, the best one according to the move ordering, so that an empty pv only means there is no legal move
+   if (isMainThread() && _data.pv.empty()) {
+      _data.score = instantMove(*this, p, _data.pv, isInCheck);
+      if (!_data.pv.empty()) Logging::LogIt(Logging::logInfo) << "No completed iteration, playing ordering move " << ToString(_data.pv[0]);
+   }
+
    // for all thread, best move is set to first pv move (if there is one ...)
    // this will be changed later for main thread to take skill or best move into account
    if (_data.pv.empty()) _data.best = INVALIDMOVE;

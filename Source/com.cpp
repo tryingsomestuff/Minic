@@ -1,5 +1,6 @@
 #include "com.hpp"
 
+#include "attack.hpp"
 #include "distributed.h"
 #include "dynamicConfig.hpp"
 #include "logging.hpp"
@@ -241,9 +242,15 @@ bool receiveMoves(Move move, Move ponderMove) {
       const std::string tag = Logging::ct == Logging::CT_uci ? "bestmove" : "move";
       Logging::LogIt(Logging::logInfo) << "sending move to GUI " << ToString(move);
       if (move == INVALIDMOVE) {
-         // game ends (check mated / stalemate) **or** stop at the very begining of pondering
+         // no legal move (check mated / stalemate): uci answers a null move, xboard expects the result
          ret = false;
-         Logging::LogIt(Logging::logGUI) << tag << " " << "0000";
+         if (protocol == p_xboard) {
+            if (isPosInCheck(position)) Logging::LogIt(Logging::logGUI) << (position.c == Co_White ? "0-1 {Black mates}" : "1-0 {White mates}");
+            else                        Logging::LogIt(Logging::logGUI) << "1/2-1/2 {Stalemate}";
+         }
+         else {
+            Logging::LogIt(Logging::logGUI) << tag << " " << "0000";
+         }
       }
       else {
          // update current position with given move (in fact this is not good for UCI protocol)

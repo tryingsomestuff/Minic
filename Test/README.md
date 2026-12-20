@@ -77,6 +77,15 @@ case), then send `go` and `wait`. The engine must print exactly one `move`, for
 White in the first case and Black in the second, and no `Bad move`: ending an
 XBoard analysis plays no move, and `go` searches once the analysis has stopped.
 
+### `uci_early_stop_test`, `xboard_move_now_test`, `xboard_mated_test`, `xboard_stalemate_test`
+
+**Engine arguments:** `-uci` or `-xboard`
+
+Check the protocol answer (`test_protocol_answer`). A `stop` (UCI) or `?`
+(XBoard) right after `go` must still give a legal move, not `0000`. In XBoard, a
+mated or stalemated side to move must answer the result (`1-0 {White mates}`,
+`1/2-1/2 {Stalemate}`) instead of a move.
+
 ### `spsa_test`
 
 **Engine arguments:** `-spsa`

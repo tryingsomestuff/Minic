@@ -226,6 +226,11 @@ side-to-move bookkeeping, opponent moves and engine moves. `receiveOppMove()`
 (for `usermove`) and `moveApplied()` (after the engine's own move) append the
 played positions to `GameInfo`.
 
+When the root has no legal move (mate or stalemate), UCI answers
+`bestmove 0000` and XBoard sends the result (`1-0 {White mates}`,
+`0-1 {Black mates}` or `1/2-1/2 {Stalemate}`). With a legal move, the engine
+always answers one, even after a stop before its first iteration.
+
 An XBoard analysis never plays a move. When the GUI ends it (`exit`,
 `usermove`, `undo`, `setboard`...), `receiveMoves()` sends nothing and leaves
 `COM::position` to the GUI's command, and `moveApplied()` is not called, so the

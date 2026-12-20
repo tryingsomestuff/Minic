@@ -158,6 +158,7 @@ post
 hard
 new
 variant fischerandom
+force
 setboard rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1
 level 40 5 0
 time 500
@@ -169,9 +170,12 @@ usermove a2a3
 usermove a7a6
 undo
 remove
+go
 ?
+wait
 easy
 analyze
+usermove g1f3
 exit
 nopost
 sd 20
