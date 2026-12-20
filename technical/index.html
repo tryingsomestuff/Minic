@@ -5931,7 +5931,7 @@ does not tell how much time is left, so it does not set the flag.</p>
 </tr>
 <tr>
 <td><code>getNextMSecPerMove()</code>, UCI moves-to-go and sudden death</td>
-<td>Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error, for instance for <code>go movestogo 40</code> or <code>go btime ...</code> while White is to move.</td>
+<td>Required: both formulas divide the remaining clock. Without it the engine reports a fatal "bad timing configuration" error and exits with status 1, for instance for <code>go movestogo 40</code> or <code>go btime ...</code> while White is to move.</td>
 </tr>
 <tr>
 <td><code>getCurrentMoveMs()</code></td>
@@ -7864,6 +7864,10 @@ for <code>bestmove</code> before sending <code>quit</code>. A rapidly piped
 <code>go ... / wait / quit</code> sequence is not a general synchronization contract.
 Exercise multiple threads, MultiPV, stop/ponder, root histories and legal
 bestmove/PV application as appropriate.</p>
+<p>End of standard input is treated as <code>quit</code> by both protocol loops
+(<code>COM::readLine()</code>): when a GUI disappears or a piped script ends, the engine
+stops any running search and shuts down normally instead of spinning on empty
+input.</p>
 <h2 id="chapter-development-runtime-options-and-their-registration">Runtime options and their registration</h2>
 <p>A runtime option is a <code>DynamicConfig</code> global, declared in
 <a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/dynamicConfig.hpp">dynamicConfig.hpp</a>, given its default in
@@ -8049,6 +8053,12 @@ rebuilding:</p>
 sanitizer paths, compiles with <code>-DNDEBUG</code>, so debug symbols alone do not
 enable assertions: remove <code>-DNDEBUG</code> from the flags when an invariant failure
 is expected.</p>
+<p>Other checks report through <code>Logging::logFatal</code> (illegal FEN, inconsistent
+hashes or bitboards in debug gates, impossible time configuration...). A fatal
+message is printed and flushed, then the process stops immediately with status
+1 from whatever thread raised it: <code>std::_Exit</code>, or <code>MPI_Abort</code> on every rank
+with <code>WITH_MPI</code>. No destructor runs and no worker is joined, so a fatal error
+never waits for a running search.</p>
 <p>There is no separate repository lint command. Format changed C++ with the
 repository's clang-format configuration (Google-based, 3-space indentation,
 150 columns) and preserve surrounding style.</p>
