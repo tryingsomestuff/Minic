@@ -18,12 +18,14 @@ do_title "Building Minic for Linux prof"
 
 OPT="$d -pg -O3 -no-pie $STDVERSION"
 
+FATHOMLIB=""
 if [ $FATHOM_PRESENT = "1" ]; then
    lib=fathom_dev_linux_x64.o
-   OPT="$OPT $dir/Fathom/src/$lib -I$dir/Fathom/src"
+   OPT="$OPT -I$dir/Fathom/src"
+   FATHOMLIB="$dir/Fathom/src/$lib"
 fi
 
-$CXX $STANDARDSOURCE -ISource -ISource/nnue $OPT -lpthread -DDEBUG_TOOL -o minic.prof
+minic_build minic.prof "$OPT -ISource -ISource/nnue -DDEBUG_TOOL" "$FATHOMLIB -lpthread" || exit 1
 ./minic.prof -analyze "shirov" 25 -minOutputLevel 0
 #./minic.prof -evalSpeed Book_and_Test/Tuning/lichess-new-labeled.epd
 #./minic.prof -perft "start" 7 -book 0 -minOutputLevel 0

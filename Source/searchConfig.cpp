@@ -116,4 +116,45 @@ CONST_SEARCH_TUNING int correctionHistoryMaxHorizon = 24;
 
 //CONST_SEARCH_TUNING ScoreType randomAggressiveReductionFactor = 2;
 
+constexpr
+double my_log2(double x){
+   int N = 1;
+   while(x>=2){
+      ++N;
+      x/=2;
+   }
+   const double ln2 = 0.6931471805599453094172321214581765680755001343602552541206800094;
+   const double y = (x-1)/(x+1);
+   double v = 2*y;
+   for (int k = 1 ; k < 10; ++k){
+      double p = y;
+      const int n = 2*k+1;
+      for (int i = 1 ; i < n ; ++i){
+         p *= y;
+      }
+      v += 2*p/n;
+   }
+   return v + (N-1)*ln2;
+}
+
+/*
+void test_log(){
+   for (int d = 1; d < MAX_DEPTH; d++)
+      for (int m = 1; m < MAX_MOVE; m++){
+         std::cout << (my_log2(d * 1.6) * my_log2(m) * 0.4) << std::endl;
+         std::cout << (std::log(d * 1.6) * std::log(m) * 0.4) << std::endl;
+      }
+}
+*/
+
+///@todo try lmr based on game phase
+const array2d<DepthType, MAX_DEPTH, MAX_MOVE> lmrReduction = [] {
+   auto ret = decltype(lmrReduction){};
+   //Logging::LogIt(Logging::logInfo) << "Init lmr";
+   for (int d = 1; d < MAX_DEPTH; d++)
+      for (int m = 1; m < MAX_MOVE; m++)
+         ret[d][m] = DepthType(my_log2(d * 1.6) * my_log2(m * 1) * 0.4);
+   return ret;
+}();
+
 } // namespace SearchConfig

@@ -1,6 +1,12 @@
 #!/bin/bash
 
-source "/ssd/emsdk/emsdk_env.sh"
+# Emscripten SDK, ~/emsdk unless EMSDK is set
+EMSDK=${EMSDK:-$HOME/emsdk}
+if [ ! -e "$EMSDK/emsdk_env.sh" ]; then
+   echo "Emscripten SDK not found in $EMSDK (set EMSDK)"
+   exit 1
+fi
+source "$EMSDK/emsdk_env.sh"
 
 export CXX=emcc
 export CC=emcc

@@ -4,7 +4,7 @@ Minic is a C++20 UCI/XBoard chess engine with a separate Python/PyTorch NNUE tra
 
 ## Build, test, format
 
-- `make` is the normal build (PGO, output `Dist/Minic3/minic_dev_linux_x64`). Use `NOPROFILE=1 make` for iteration. `EXE=<name>` and `EVALFILE=<path|none>` are handled by `Tools/build/common`.
+- `make` is the normal build (PGO, output `Dist/Minic3/minic_dev_linux_x64`). Use `NOPROFILE=1 make` for iteration (parallel and incremental; add `NOLTO=1` for the fastest rebuilds). `EXE=<name>` and `EVALFILE=<path|none>` are handled by `Tools/build/common`.
 - Tests run the copy in `Tourney/`. Use `NOPROFILE=1 make dist`, then `pytest -q -s Test/test.py` (select with `-k perft_test`, `-k 'see_test or eval_test'` and so on).
 - Format C++ with `clang-format -i <files>` (Google-based, 3-space indent, 150 columns). There is no lint command. `Tools/build/CMakeLists.txt` is only an IWYU harness.
 - Builds use `-DNDEBUG`, so `assert`s are off unless that flag is removed.

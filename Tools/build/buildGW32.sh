@@ -28,6 +28,7 @@ echo "Building $exe"
 OPT="-Wall -Wno-char-subscripts -Wno-reorder $d -DNDEBUG -O3 -flto $t $STDVERSION $n -Wno-unknown-pragmas"
 echo $OPT
 
+FATHOMLIB=""
 if [ $FATHOM_PRESENT = "1" ]; then
    lib=fathom_${v}_mingw_x32
    if [ "$t" != "-march=native" ]; then
@@ -35,8 +36,9 @@ if [ $FATHOM_PRESENT = "1" ]; then
       lib=${lib}_${tname}
    fi
    lib=${lib}.o
-   OPT="$OPT $dir/Fathom/src/$lib -I$dir/Fathom/src"
+   OPT="$OPT -I$dir/Fathom/src"
+   FATHOMLIB="$dir/Fathom/src/$lib"
 fi
 
-$CXX $OPT $STANDARDSOURCE -ISource -ISource/nnue -static -static-libgcc -static-libstdc++ -o $buildDir/$exe -Wl,-Bstatic -lpthread -lstdc++ -lgcc
+minic_build "$buildDir/$exe" "$OPT -ISource -ISource/nnue" "$FATHOMLIB -static -static-libgcc -static-libstdc++ -Wl,-Bstatic -lpthread -lstdc++ -lgcc" || exit 1
 i686-w64-mingw32-strip $buildDir/$exe

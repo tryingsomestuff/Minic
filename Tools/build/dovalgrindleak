@@ -16,12 +16,14 @@ fi
 
 do_title "Building Minic for Linux valgrind"
 
+FATHOMLIB=""
 if [ $FATHOM_PRESENT = "1" ]; then
    lib=fathom_dev_linux_x64.o
-   OPT="$OPT $dir/Fathom/src/$lib -I$dir/Fathom/src"
+   OPT="$OPT -I$dir/Fathom/src"
+   FATHOMLIB="$dir/Fathom/src/$lib"
 fi
 
-$CXX -g -std=c++20 $STANDARDSOURCE $NNUESOURCE -ISource -ISource/nnue $OPT -lpthread -ldl -DDEBUG_TOOL -o minic.valgrind
+minic_build minic.valgrind "-g -std=c++20 $OPT -ISource -ISource/nnue -DDEBUG_TOOL" "$FATHOMLIB -lpthread -ldl" || exit 1
 echo "Let's go"
 #valgrind --leak-check=full --track-origins=yes --show-leak-kinds=all ./minic.valgrind -analyze "shirov" 10
 #valgrind --tool=exp-sgcheck ./minic.valgrind -analyze "shirov" 10

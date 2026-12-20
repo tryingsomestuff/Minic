@@ -349,7 +349,9 @@ shortcut is tested (TT move, or `earlyMove`), always takes the `if` branch.
 
 ## Base LMR table
 
-The base reduction is filled once at start-up in `lmrReduction`:
+The base reduction table `lmrReduction` is computed once, at compile time, in
+`searchConfig.cpp` (a header definition would be evaluated again by every
+translation unit):
 
 ```cpp
 ret[d][m] = DepthType(my_log2(d * 1.6) * my_log2(m * 1) * 0.4);

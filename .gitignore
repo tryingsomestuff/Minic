@@ -21,3 +21,6 @@ Tools/fit/ax_tune_landscape.png
 
 # Tools/fit/*.py --executor slurm runtime artifacts (sbatch scripts + job output)
 Tools/fit/slurm_jobs/
+
+# Tools/build objects (see minic_build in Tools/build/common)
+.build/

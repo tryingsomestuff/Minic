@@ -18,14 +18,16 @@ do_title "Building Minic for Linux sanitize"
 
 OPT="-g -O0 -DNDEBUG -fsanitize=undefined -fsanitize=address -static-libasan -flto $STDVERSION -march=native -fno-exceptions -fno-omit-frame-pointer"
 
+FATHOMLIB=""
 if [ $FATHOM_PRESENT = "1" ]; then
    lib=fathom_dev_linux_x64.o
-   OPT="$OPT $dir/Fathom/src/$lib -I$dir/Fathom/src"
+   OPT="$OPT -I$dir/Fathom/src"
+   FATHOMLIB="$dir/Fathom/src/$lib"
 fi
 
 rm -rf minic.sanitize
 
-$CXX $STANDARDSOURCE -ISource -ISource/nnue $OPT -lpthread -DDEBUG_TOOL -DEMBEDDEDNNUEPATH=$dir/Tourney/nn.bin -DFORCEEMBEDDEDNNUE -o minic.sanitize
+minic_build minic.sanitize "$OPT -ISource -ISource/nnue -DDEBUG_TOOL -DEMBEDDEDNNUEPATH=$dir/Tourney/nn.bin -DFORCEEMBEDDEDNNUE" "$FATHOMLIB -lpthread" || exit 1
 
 export UBSAN_OPTIONS=print_stacktrace=1
 export ASAN_OPTIONS=print_stacktrace=1

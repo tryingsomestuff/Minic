@@ -32,11 +32,32 @@ For iteration without PGO:
 NOPROFILE=1 make
 ```
 
+Builds are parallel and incremental. Every source is compiled into its own
+object, with `BUILD_JOBS` jobs (default: the `-jN` of the calling `make`, else
+every processor), and only the sources whose code or included headers changed
+are recompiled before the link. The standard library headers are precompiled
+once per configuration (`Source/precompiled.hpp`). Objects live under `.build/`
+(ignored by Git) in one directory per compiler and flag set, so switching
+between configurations does not discard either. `make clean` removes them.
+
+| Situation (16 threads, GCC 13) | Time |
+|---|---|
+| First `NOPROFILE=1 make` | about 30 s |
+| `NOPROFILE=1 make`, one `.cpp` changed | about 10 s, mostly the LTO link |
+| Same with `NOLTO=1` | about 6 s |
+| `make` (PGO), sources changed | about 75 s: two parallel builds and the training run |
+| `make` (PGO), nothing changed since the last PGO build | about 1 s |
+
+Both PGO passes share one object directory; a PGO build is redone from scratch
+as soon as one of its sources changed, and skipped otherwise. `make` after
+`NOPROFILE=1 make` restores the PGO executable without recompiling.
+
 Every build identifies itself: the engine reports its base version, the
 six-character Git commit and a `-dirty` suffix when the checkout has local
 changes (`3.47-af45d8-dirty`, for instance). The build script writes this
-information into a generated `minic_build_info.h` that it force-includes, so
-the string reflects the checkout at build time, not at run time. Check it in the
+information into a generated `.build/info/minic_build_info.h`, read only by
+`Source/version.cpp` and rewritten only when it changes, so a commit recompiles
+one file. The string reflects the checkout at build time, not at run time. Check it in the
 `uci` output before trusting a comparison between two executables.
 
 Keep the same compiler/ISA/network/PGO conditions when comparing performance.
@@ -78,6 +99,10 @@ read these environment variables:
 | Variable | Effect |
 |---|---|
 | `NOPROFILE=1` | Single optimized compilation, no PGO training run. |
+| `NOLTO=1` | No link-time optimization in `build.sh`: a faster link while iterating, a slower engine. The search is unchanged (same `bench`). |
+| `BUILD_JOBS=<n>` | Parallel build jobs, for every script; overrides `make -jN` and the processor count. |
+| `MINIC_PCH=0` | Do not precompile the standard headers. |
+| `MINIC_VERBOSE=1` | Print every compile command instead of one line per source. |
 | `EXE=<path>` | Output path relative to the repository root (exported as `FORCEDNAME`); also adds `-ffp-contract=off`. |
 | `EVALFILE=<path>` | Embed this network instead of `Tourney/nn.bin`, and skip the network checksum check. `EVALFILE=none` builds without an embedded network. |
 | `DEBUGMINIC=1` | `-O3 -g -ggdb -fno-omit-frame-pointer`, still with `-DNDEBUG`, so assertions remain off. |
@@ -93,7 +118,14 @@ build). `build.sh` also compiles the Fathom tablebase prober when
 The CMake file in [Tools/build](https://github.com/tryingsomestuff/Minic/blob/master/Tools/build/CMakeLists.txt) is an
 Include-What-You-Use harness, not the normal engine build system. Platform,
 coverage and sanitizer scripts are specialized workflows: read their
-assumptions before running them.
+assumptions before running them. All of them compile through `minic_build` in
+`Tools/build/common` (driving `Tools/build/objects.mk`), so they are parallel
+and incremental as well; they pass their compile flags and their link-only
+arguments (Fathom object, libraries, static linking, WASM settings) separately.
+The cross toolchains they expect (MinGW-w64, ARM cross compilers, the Android
+NDK in `ANDROID_NDK_HOME`, default `~/android`, and Emscripten in `EMSDK`,
+default `~/emsdk`) are listed in
+[Tools/build/README.md](https://github.com/tryingsomestuff/Minic/blob/master/Tools/build/README.md).
 
 ## Tests use the tournament copy
 
@@ -111,6 +143,8 @@ pytest -q -s Test/test.py
 ```
 
 `make dist` itself depends on the build and copies the default-named executable.
+Without `NOPROFILE=1` it is a PGO build, so `NOPROFILE=1 make` followed by
+`make dist` builds twice; use `NOPROFILE=1 make dist` directly.
 Do not assume it installs an `EXE` experiment under the pytest name.
 
 Use a selector for a focused change:

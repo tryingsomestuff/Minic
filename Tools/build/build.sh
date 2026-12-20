@@ -71,6 +71,7 @@ fi
 #-fopt-info
 #-Wconversion
 
+STRIP=""
 if [ ! -n "$DEBUGMINIC" ]; then
   echo "******* RELEASE BUILD *******"
   OPT="-DNDEBUG -fno-math-errno -O3 -funroll-loops $n"
@@ -80,7 +81,7 @@ if [ ! -n "$DEBUGMINIC" ]; then
      # for VTUNE and other analyzer
      OPT="$OPT -g" ; DEPTH=20
   else
-     OPT="$OPT -s" ; DEPTH=20
+     STRIP="-s" ; DEPTH=20
   fi
 else
   echo "******* DEBUG BUILD *******"
@@ -103,11 +104,13 @@ if [ -n "$FORCEDNAME" ]; then
 fi
 
 # -flto is making g++ 9.3.0 under cygwin segfault
+# NOLTO=1 skips the link-time optimization (a faster link while iterating, a slower engine)
 uname -a | grep CYGWIN
-if [ $? == 1 ]; then
+if [ $? == 1 ] && [ -z "$NOLTO" ]; then
    OPT="$OPT -flto=auto"
 fi
 
+FATHOMLIB=""
 if [ $FATHOM_PRESENT = "1" ]; then
    lib=fathom_${v}_linux_x64
    if [ "$t" != "-march=native" ]; then
@@ -115,36 +118,38 @@ if [ $FATHOM_PRESENT = "1" ]; then
       lib=${lib}_${tname}
    fi
    lib=${lib}.o
-   OPT="$OPT $dir/Fathom/src/$lib -I$dir/Fathom/src"
+   OPT="$OPT -I$dir/Fathom/src"
+   FATHOMLIB="$dir/Fathom/src/$lib"
 fi
 
-#echo $OPT $LIBS
+CFLAGS="$OPT -ISource -ISource/nnue"
+LDFLAGS="$FATHOMLIB $STRIP $LIBS"
 
 rm -f *.gcda ${buildDir}/*.gcda *.profraw ${buildDir}/*.profraw *.profdata ${buildDir}/*.profdata
 
 if [ -n "$NOPROFILE" ]; then
    echo "compilation without profiling"
-   CMD="$CXX $OPT $STANDARDSOURCE -ISource -ISource/nnue -o $exe $LIBS"
-   echo "Build command : $CMD"
-   $CMD
+   minic_build "$exe" "$CFLAGS" "$LDFLAGS" || { do_title "Some error"; exit 1; }
 else
-   CMD="$CXX $PROF_GEN $OPT $STANDARDSOURCE -ISource -ISource/nnue -o $exe $LIBS"
-   echo "Build command : $CMD"
-   $CMD
-   ret=$?
-   echo "end of first compilation"
-   if [ $ret = "0" ]; then
+   # Both PGO passes share one object directory (variant "pgo"), so GCC finds the profile of
+   # each object; pgo.done marks a completed optimized pass, which is skipped while up to date.
+   if MINIC_BUILD_MODE=query minic_build "$exe" "$CFLAGS" "$LDFLAGS" pgo "$PROF_USE" && [ -e "$MINIC_BUILD_OBJDIR/pgo.done" ]; then
+      echo "profiled build is up to date"
+      minic_build "$exe" "$CFLAGS" "$LDFLAGS" pgo "$PROF_USE" || { do_title "Some error"; exit 1; }
+   else
+      rm -f "$MINIC_BUILD_OBJDIR/pgo.done"
+      find "$MINIC_BUILD_OBJDIR" -name '*.gcda' -delete 2>/dev/null
+      MINIC_BUILD_MODE=force minic_build "$exe" "$CFLAGS" "$LDFLAGS" pgo "$PROF_GEN" || { do_title "Some error"; exit 1; }
+      echo "end of first compilation"
       echo "running Minic for profiling : $exe"
       $exe bench $DEPTH -minOutputLevel 0
       $PROF_MERGE
       echo "starting optimized compilation"
-      CMD="$CXX $PROF_USE $OPT $STANDARDSOURCE -ISource -ISource/nnue -o $exe $LIBS"
-      echo "Build command : $CMD"
-      $CMD
-      do_title "Done "
-   else
-      do_title "Some error"
+      MINIC_BUILD_MODE=force minic_build "$exe" "$CFLAGS" "$LDFLAGS" pgo "$PROF_USE" || { do_title "Some error"; exit 1; }
+      touch "$MINIC_BUILD_OBJDIR/pgo.done"
+      find "$MINIC_BUILD_OBJDIR" -name '*.gcda' -delete
    fi
 fi
+do_title "Done "
 
 rm -f *.gcda ${buildDir}/*.gcda *.profraw ${buildDir}/*.profraw *.profdata ${buildDir}/*.profdata

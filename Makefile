@@ -12,7 +12,7 @@ else
    export EMBEDDEDNNUENAME=nihilist_nugget.bin
 endif
 
-.PHONY: config fathom build dist release
+.PHONY: config fathom build dist release clean
 
 .DEFAULT_GOAL:= build 
 
@@ -52,4 +52,8 @@ android: config fathom
 dist: build
 	@mkdir -p Tourney
 	@cp Dist/Minic3/minic_dev_linux_x64 Tourney/
+
+# objects of every build configuration (see minic_build in Tools/build/common)
+clean:
+	@rm -rf $(ROOT_DIR)/.build
 

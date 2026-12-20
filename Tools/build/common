@@ -115,10 +115,104 @@ else
          gitDirty=1
       fi
    fi
-   buildInfo=$buildDir/minic_build_info.h
-   printf '#define MINIC_GIT_COMMIT "%s"\n#define MINIC_GIT_DIRTY %s\n' \
-      "$gitCommit" "$gitDirty" > "$buildInfo"
-   d="$d -include $buildInfo"
+   # Objects of every build configuration (see minic_build below), ignored by git.
+   export MINIC_OBJ_ROOT=${MINIC_OBJ_ROOT:-$dir/.build}
+   # Only Source/version.cpp includes the Git information, and the header is rewritten only
+   # when it changes, so a commit or a first edit does not recompile everything.
+   buildInfoDir=$MINIC_OBJ_ROOT/info
+   mkdir -p "$buildInfoDir"
+   buildInfo=$buildInfoDir/minic_build_info.h
+   buildInfoText=$(printf '#define MINIC_GIT_COMMIT "%s"\n#define MINIC_GIT_DIRTY %s' "$gitCommit" "$gitDirty")
+   if [ ! -e "$buildInfo" ] || [ "$(cat "$buildInfo")" != "$buildInfoText" ]; then
+      echo "$buildInfoText" > "$buildInfo"
+   fi
+   d="$d -I$buildInfoDir"
+
+   # Number of parallel build jobs: BUILD_JOBS if set, else the -jN of a calling make
+   # (a bare -j means all processors), else the number of processors.
+   if [ -z "${BUILD_JOBS:-}" ] && [[ " ${MAKEFLAGS:-} " =~ \ -j\ ?([0-9]+)|--jobs=([0-9]+) ]]; then
+      BUILD_JOBS=${BASH_REMATCH[1]}${BASH_REMATCH[2]}
+   fi
+   if [ -z "${BUILD_JOBS:-}" ]; then
+      BUILD_JOBS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+   fi
+   export BUILD_JOBS
+
+   # minic_build <output> <compile flags> <link flags> [variant] [unkeyed compile flags]
+   # Compiles $STANDARDSOURCE with $CXX into one object per source, in parallel with
+   # BUILD_JOBS jobs, then links <output>. Compile flags are used for every source and for
+   # the link; link flags (objects, libraries, linker options) only for the link.
+   # Objects live in $MINIC_OBJ_ROOT, in a directory keyed by the compiler, both flag sets and
+   # the variant, so only sources whose dependencies changed are recompiled. Unkeyed compile
+   # flags (PGO instrumentation or profile use) do not change that directory.
+   # MINIC_BUILD_MODE=force recompiles everything, MINIC_BUILD_MODE=query only returns 0 when
+   # <output> is up to date. MINIC_OBJ_DIR forces the object directory. The standard headers
+   # are precompiled unless MINIC_PCH=0. MINIC_VERBOSE=1 prints full command lines.
+   # Sets MINIC_BUILD_OBJDIR.
+   minic_build(){
+      local out=$1 cflags=$2 ldflags=$3 variant=${4:-} extra=${5:-}
+      local version family pchExt ltoflags pch net key objdir linked makeArgs ret f tmp dest
+      version=$($CXX --version 2>&1 | head -n1)
+      family=gcc
+      pchExt=gch
+      if $CXX --version 2>&1 | grep -qiE 'clang|emscripten'; then
+         family=clang
+         pchExt=pch
+      fi
+      pch=""
+      if [ "${MINIC_PCH:-1}" != "0" ]; then
+         pch=Source/precompiled.hpp
+      fi
+      ltoflags=""
+      if [ $family = gcc ] && echo " $cflags " | grep -qE -- ' -flto(=[^ ]*)? '; then
+         ltoflags="-flto=$BUILD_JOBS"
+      fi
+      net=""
+      if [[ " $cflags " =~ \ -DEMBEDDEDNNUEPATH=([^ ]+) ]]; then net=${BASH_REMATCH[1]}; fi
+      key=$(printf '%s\n' "$CXX" "$version" "$cflags" "$ldflags" "$variant" "$pch" | md5sum 2>/dev/null || printf '%s\n' "$CXX" "$version" "$cflags" "$ldflags" "$variant" "$pch" | md5)
+      key=$(echo "$key" | cut -c1-10)
+      objdir=${MINIC_OBJ_DIR:-$MINIC_OBJ_ROOT/$(basename "$out")-$key}
+      MINIC_BUILD_OBJDIR=$objdir
+      linked=$objdir/out/$(basename "$out")
+
+      makeArgs="-r -R --no-print-directory -f $dir/Tools/build/objects.mk -j$BUILD_JOBS"
+      if make --version 2>/dev/null | head -n1 | grep -qE 'Make ([4-9]|[1-9][0-9])'; then
+         makeArgs="$makeArgs --output-sync=target"
+      fi
+      case "${MINIC_BUILD_MODE:-}" in
+         force) makeArgs="$makeArgs -B" ;;
+         query) makeArgs="$makeArgs -q" ;;
+      esac
+
+      if [ "${MINIC_BUILD_MODE:-}" != "query" ]; then
+         echo "Objects in $objdir, $BUILD_JOBS jobs"
+         echo "Compile flags : $CXX $cflags $extra"
+         echo "Link flags    : $ltoflags $ldflags"
+      fi
+
+      env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL \
+         MINIC_SRC="$(echo $STANDARDSOURCE)" MINIC_OBJDIR="$objdir" MINIC_OUT="$linked" \
+         MINIC_CXX="$CXX" MINIC_CXXFLAGS="$cflags $extra" MINIC_LDFLAGS="$ldflags" MINIC_LTOFLAGS="$ltoflags" \
+         MINIC_PCH="$pch" MINIC_PCH_EXT="$pchExt" MINIC_NET="$net" \
+         MINIC_VERBOSE="${MINIC_VERBOSE:-0}" \
+         make $makeArgs
+      ret=$?
+      if [ $ret != 0 ] || [ "${MINIC_BUILD_MODE:-}" = "query" ]; then
+         return $ret
+      fi
+
+      # Link inside the object directory, then publish every produced file (an executable, or
+      # .js and .wasm for WASM), so that builds sharing an output name never look up to date.
+      # A hard link avoids a second copy of the embedded network; mv replaces a running binary.
+      mkdir -p "$(dirname "$out")"
+      for f in "$objdir"/out/*; do
+         dest="$(dirname "$out")/$(basename "$f")"
+         [ "$f" -ef "$dest" ] && continue # already published (same hard link)
+         tmp="$(dirname "$out")/.$(basename "$f").tmp"
+         { ln -f "$f" "$tmp" 2>/dev/null || cp -f "$f" "$tmp"; } && mv -f "$tmp" "$dest" || return 1
+      done
+   }
+   export -f minic_build
 
    do_sep
    echo "Compiler info"
