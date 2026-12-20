@@ -68,21 +68,24 @@ Sends `uci`, `isready`, `go depth 10`, `wait`, and `quit` on standard input.
 Exercises UCI initialization, readiness, a search from the starting position,
 waiting for completion, and shutdown.
 
-### `xboard_analysis_exit_test`, `xboard_analysis_usermove_test`
+### `xboard_analysis_exit_test`, `xboard_analysis_usermove_test`, `xboard_force_test`
 
 **Engine arguments:** `-xboard`
 
-Start an analysis, end it with `exit` (after a `usermove e2e4` for the second
-case), then send `go` and `wait`. The engine must print exactly one `move`, for
-White in the first case and Black in the second, and no `Bad move`: ending an
-XBoard analysis plays no move, and `go` searches once the analysis has stopped.
+Start an analysis and end it with `exit` (after a `usermove e2e4` for the
+second case), or start a deep search and send `force` then `usermove e2e4` (third
+case); then send `go` and `wait`. The engine must print exactly one `move`, for
+White in the first case and Black in the others, and no `Bad move`: a search or
+analysis ended by the GUI plays no move, and `go` searches once it has stopped.
 
-### `uci_early_stop_test`, `xboard_move_now_test`, `xboard_mated_test`, `xboard_stalemate_test`
+### `uci_early_stop_test`, `uci_level_early_stop_test`, `uci_level_random_ply_test`, `xboard_move_now_test`, `xboard_mated_test`, `xboard_stalemate_test`
 
 **Engine arguments:** `-uci` or `-xboard`
 
 Check the protocol answer (`test_protocol_answer`). A `stop` (UCI) or `?`
-(XBoard) right after `go` must still give a legal move, not `0000`. In XBoard, a
+(XBoard) right after `go` must still give a legal move, not `0000`, also with a
+reduced `Level`, which picks among MultiPV lines that do not exist yet; so must
+an opening random move (`RandomPly`) with a reduced `Level`. In XBoard, a
 mated or stalemated side to move must answer the result (`1-0 {White mates}`,
 `1/2-1/2 {Stalemate}`) instead of a move.
 

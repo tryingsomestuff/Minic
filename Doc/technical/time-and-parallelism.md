@@ -572,7 +572,9 @@ either:
   and picks a move with `Skill::pick()`, which adds a level-dependent bonus
   plus a random term to each non-mate PV score and keeps the best result (a
   Stockfish-derived formula). This path bypasses thread voting and sends no
-  ponder move.
+  ponder move. A search without a completed iteration (opening random move,
+  panic move, or ordering move after an early stop) has no PV list, so its
+  move is kept.
 
 ## Lazy SMP
 

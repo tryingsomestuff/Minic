@@ -25,6 +25,8 @@ SideToMove stm; ///@todo isn't this redundant with position.c ??
 
 SideToMove opponent(SideToMove& s) { return s == stm_white ? stm_black : stm_white; }
 
+bool engineToMove() { return static_cast<int>(mode) == static_cast<int>(stm); }
+
 bool sideToMoveFromFEN(const std::string& fen) {
    const bool b = readFEN(fen, COM::position, false, true);
    if (!b) Logging::LogIt(Logging::logFatal) << "Illegal FEN " << fen;
@@ -149,7 +151,10 @@ void xboard() {
             continue;
          }
          std::lock_guard lock(COM::mutexGUI); // cannot treat GUI bestmove while receiving new position
-         if (COM::command == "force") mode = m_force;
+         if (COM::command == "force") { // the engine must neither think nor move in force mode
+            COM::stop();
+            mode = m_force;
+         }
          else if (COM::command == "xboard")
             Logging::LogIt(Logging::logInfo) << "This is minic!";
          else if (COM::command == "post")

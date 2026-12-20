@@ -231,10 +231,15 @@ When the root has no legal move (mate or stalemate), UCI answers
 `0-1 {Black mates}` or `1/2-1/2 {Stalemate}`). With a legal move, the engine
 always answers one, even after a stop before its first iteration.
 
-An XBoard analysis never plays a move. When the GUI ends it (`exit`,
-`usermove`, `undo`, `setboard`...), `receiveMoves()` sends nothing and leaves
-`COM::position` to the GUI's command, and `moveApplied()` is not called, so the
-mode is kept and analysis restarts after a `usermove`. Stopping is
+In XBoard the engine only plays a search result while it still plays the side
+to move (`XBoard::engineToMove()`: the mode matches the side to move). An
+analysis never plays, and neither does a search stopped by `force` (which stops
+the search, as the engine must not think in force mode), a side change or a
+`usermove` for the engine's side. `receiveMoves()` then sends nothing and leaves
+`COM::position` to the GUI's command, so the mode is kept and an analysis
+restarts after a `usermove`. When a move or a result is sent, `receiveMoves()`
+calls `moveApplied()` itself, under `mutexGUI`, so no GUI command interleaves
+with the history and side-to-move update. Stopping is
 asynchronous (`COM::stop()` only raises the stop flags), so after each command
 the XBoard loop waits for a stopped search to end (`COM::waitSearchEnd()`,
 with `mutexGUI` released) before deciding to launch a search or an analysis;

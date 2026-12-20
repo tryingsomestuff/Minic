@@ -150,13 +150,14 @@ def test_program(input, args, want):
     #print(got["stderr"].decode('utf-8'))
     assert got["returncode"] == want["returncode"]
 
-# XBoard analysis ended by the GUI: the engine must not play the analysis move, and a "go"
-# sent right after must search the GUI position (one move, for the expected side).
+# XBoard search or analysis ended by the GUI (exit, usermove, force): the engine must not play the
+# interrupted search's move, and a "go" sent right after must search the GUI position (one move, for the expected side).
 @pytest.mark.parametrize("input,ranks", [
     pytest.param(b"xboard\nprotover 2\nnew\nforce\nsd 6\nanalyze\nexit\ngo\nwait\nquit\n", "12", id="xboard_analysis_exit_test"),
     pytest.param(b"xboard\nprotover 2\nnew\nforce\nsd 6\nanalyze\nusermove e2e4\nexit\ngo\nwait\nquit\n", "78", id="xboard_analysis_usermove_test"),
+    pytest.param(b"xboard\nprotover 2\nnew\nsd 30\ngo\nforce\nusermove e2e4\nsd 6\ngo\nwait\nquit\n", "78", id="xboard_force_test"),
 ])
-def test_xboard_analysis(input, ranks):
+def test_xboard_single_move(input, ranks):
     completed_process = run_program(input, ["-xboard"])
     out = completed_process.stdout.decode('utf-8')
     print(out)
@@ -169,6 +170,8 @@ def test_xboard_analysis(input, ranks):
 # iteration), and with the result when none exists in XBoard.
 @pytest.mark.parametrize("input,args,pattern", [
     pytest.param(b"uci\nposition startpos\ngo infinite\nstop\nwait\nquit\n", ["-uci"], r"^bestmove [a-h][1-8][a-h][1-8]", id="uci_early_stop_test"),
+    pytest.param(b"uci\nsetoption name Level value 55\nposition startpos\ngo infinite\nstop\nwait\nquit\n", ["-uci"], r"^bestmove [a-h][1-8][a-h][1-8]", id="uci_level_early_stop_test"),
+    pytest.param(b"uci\nsetoption name Level value 55\nsetoption name RandomPly value 4\nposition startpos\ngo depth 6\nwait\nquit\n", ["-uci"], r"^bestmove [a-h][1-8][a-h][1-8]", id="uci_level_random_ply_test"),
     pytest.param(b"xboard\nprotover 2\nnew\ngo\n?\nwait\nquit\n", ["-xboard"], r"^move [a-h][1-8][a-h][1-8]", id="xboard_move_now_test"),
     pytest.param(b"xboard\nprotover 2\nnew\nforce\nsetboard 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1\ngo\nwait\nquit\n", ["-xboard"], r"^1-0 \{White mates\}", id="xboard_mated_test"),
     pytest.param(b"xboard\nprotover 2\nnew\nforce\nsetboard 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1\ngo\nwait\nquit\n", ["-xboard"], r"^1/2-1/2 \{Stalemate\}", id="xboard_stalemate_test"),

@@ -7,7 +7,6 @@
 #include "skill.hpp"
 #include "timeMan.hpp"
 #include "uci.hpp"
-#include "xboard.hpp"
 
 namespace {
 // Sizes and phases of the skip-blocks, used for distributing search depths across the threads, from stockfish
@@ -456,7 +455,10 @@ pvsout:
       }
       else {
          // !!! warning: when skill uses multiPV, returned move shall be used and not first move of pv in receiveMoves !!!
-         if (Skill::enabled() && !DynamicConfig::nodesBasedLevel) { _data.best = Skill::pick(multiPVMoves); }
+         if (Skill::enabled() && !DynamicConfig::nodesBasedLevel) {
+            // without a completed iteration (random, panic or ordering move) there is no multiPV list to pick from
+            if (const Move picked = Skill::pick(multiPVMoves); isValidMove(picked)) _data.best = picked;
+         }
          else if (DynamicConfig::mateFinderMode() && isMatingScore(_data.score)) {
             // keep the mating line found by the main thread rather than a depth-weighted vote
          }
@@ -534,11 +536,8 @@ pvsout:
          // the engine clock was charged for this search, the next allocation compares it to the clock it receives (lag)
          if (!subSearch) TimeMan::lastThinkMs = getTimeDiff(startTime);
          // send move and ponder move to GUI
-         const bool success = COM::receiveMoves(_data.best, _data.pv.size() > 1 && !(Skill::enabled() && !DynamicConfig::nodesBasedLevel) ? _data.pv[1] : INVALIDMOVE);
-         if (COM::protocol == COM::p_xboard && !getData().isAnalysis) {
-            // update position state and history (this is only a xboard need, an analysis plays no move)
-            XBoard::moveApplied(success, _data.best);
-         }
+         // (in xboard, it also updates the game history and side to move)
+         DISCARD COM::receiveMoves(_data.best, _data.pv.size() > 1 && !(Skill::enabled() && !DynamicConfig::nodesBasedLevel) ? _data.pv[1] : INVALIDMOVE);
       }
 
       Distributed::sync(Distributed::_commMove, "end of search driver");

@@ -8,6 +8,7 @@
 #include "movePseudoLegal.hpp"
 #include "searcher.hpp"
 #include "transposition.hpp"
+#include "xboard.hpp"
 
 namespace COM {
 
@@ -227,18 +228,21 @@ bool receiveMoves(Move move, Move ponderMove) {
       }
    }
 
-   bool ret = true;
+   bool ret     = true;
+   bool answered = false; // a move or a result was sent to the GUI
 
    Logging::LogIt(Logging::logInfo) << "search async done (state " << static_cast<int>(state) << ")";
    
    // in searching only mode we have to return a move to GUI
    // but uci protocol also expect a bestMove when pondering or analysing to wake up the GUI
-   // an xboard analysis never plays: the GUI ended it (exit, usermove, undo, ...) and owns the position
-   if (protocol == p_xboard && state == st_analyzing) {
-      Logging::LogIt(Logging::logInfo) << "end of xboard analysis, no move sent";
+   // in xboard the engine only plays when it still plays the side to move: an analysis never plays, and a search
+   // stopped by force, a side change or a usermove for its side is dropped, the GUI owns the position
+   if (protocol == p_xboard && (state == st_analyzing || !XBoard::engineToMove())) {
+      Logging::LogIt(Logging::logInfo) << "xboard engine no longer to move (state " << static_cast<int>(state) << "), no move sent";
       ret = false;
    }
    else if (state == st_searching || state == st_pondering || state == st_analyzing) {
+      answered = true;
       const std::string tag = Logging::ct == Logging::CT_uci ? "bestmove" : "move";
       Logging::LogIt(Logging::logInfo) << "sending move to GUI " << ToString(move);
       if (move == INVALIDMOVE) {
@@ -261,6 +265,9 @@ bool receiveMoves(Move move, Move ponderMove) {
          }
       }
    }
+   // xboard game state (history, side to move) follows the answer, still under mutexGUI so no command interleaves
+   if (protocol == p_xboard && answered) XBoard::moveApplied(ret, move);
+
    Distributed::sync(Distributed::_commMove, "after sending move to GUI");
    Logging::LogIt(Logging::logInfo) << "Putting state to none (state was " << static_cast<int>(state) << ")";
    state = st_none;
