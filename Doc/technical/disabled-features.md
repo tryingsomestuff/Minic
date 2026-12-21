@@ -719,6 +719,11 @@ off, every `Distributed::` function is a stub, so the rest of the code needs no
 - Tested with OpenMPI 5 on one machine (2 to 4 processes) by
   [Tools/mpi/mpitest.py](https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py)
   and the `mpi` CI job; not on several machines.
+- Measured on one machine (10+0.1 s, 1 thread per process): 2 processes beat 1
+  by about 26 Elo (+/- 25, 200 games), but one process with `Threads = 2` beats
+  2 processes by about 110 Elo (+/- 49, 65 games). On a single machine, use
+  threads; the distributed search only makes sense across machines, where it
+  has not been measured.
 - See [optional distributed search](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#optional-distributed-search).
 
 ## Play style and variant runtime options
