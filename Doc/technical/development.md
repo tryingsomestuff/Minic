@@ -385,6 +385,55 @@ There is no separate repository lint command. Format changed C++ with the
 repository's clang-format configuration (Google-based, 3-space indentation,
 150 columns) and preserve surrounding style.
 
+## Testing and debugging the MPI build
+
+The pytest suite does not cover `WITH_MPI`. Build with `MPI=1 NOPROFILE=1 make`,
+then run
+[Tools/mpi/mpitest.py](https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py),
+which starts `mpirun -np N` and talks to rank 0 like a GUI:
+
+```sh
+Tools/mpi/mpitest.py --np 2                    # every scenario once
+Tools/mpi/mpitest.py --np 3 --runs 10 game quit
+Tools/mpi/mpitest.py --np 2 --log --engine-args "-minOutputLevel 0" stop
+```
+
+| Scenario | Checks |
+|---|---|
+| `depth` | `go depth 10` answers. |
+| `stop` | `go infinite` then `stop` after a random delay answers, five times. |
+| `game` | A timed game (`go wtime/btime`), waiting for each `bestmove`. |
+| `quit` | `quit` during `go infinite` ends every process. |
+| `threads` | Timed games across `setoption name Threads` changes. |
+| `xboard` | XBoard: the engine plays both sides (`go` each move), then `?` during a search. |
+
+A scenario fails when an answer does not come within `--timeout` seconds, when
+the engine refuses a command ("already in progress"), or when the processes
+do not exit after `quit`. With OpenMPI it adds `--oversubscribe`, so more
+processes than cores can run on one machine. Some MPI distributions (OpenMPI 5
+here) cannot start a process without `mpirun`: always go through `mpirun`, even
+for one process.
+
+To see where a hung rank is blocked, build with `DEBUGMINIC=1 MPI=1
+NOPROFILE=1 make` (symbols, no stripping) and run every rank under `gdb`
+through a wrapper given to `mpirun` instead of the executable:
+
+```sh
+#!/bin/bash
+# gdbrank.sh: one gdb per rank, backtraces in /tmp/gdb_bt_<rank>.txt
+exec gdb -q -batch -ex "set pagination off" -ex run \
+   -ex "set logging file /tmp/gdb_bt_${OMPI_COMM_WORLD_RANK}.txt" -ex "set logging redirect on" \
+   -ex "set logging enabled on" -ex "thread apply all bt 20" \
+   --args /path/to/minic_dev_linux_x64_mpi -uci
+```
+
+When the engine hangs, `kill -INT` every `minic_dev_linux_x64_mpi` process
+(the children of the `gdb` processes); each `gdb` then writes the backtraces of
+all threads. Attaching with `gdb -p` instead needs `ptrace_scope = 0` or root.
+Per-rank engine logs: add `-minOutputLevel 0` (ranks other than 0 are silent
+otherwise), or uncomment `DEBUG_DISTRIBUTED` in `distributed.h` for traces of
+the TT exchanges.
+
 ## Continuous integration and coverage
 
 The GitHub Actions workflow runs on pushes and pull requests to `master`. It
