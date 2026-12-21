@@ -41,7 +41,6 @@ MPI_Request _requestTT         = MPI_REQUEST_NULL;
 MPI_Request _requestStat       = MPI_REQUEST_NULL;
 MPI_Request _requestInput      = MPI_REQUEST_NULL;
 MPI_Request _requestMove       = MPI_REQUEST_NULL;
-//MPI_Request _requestStopFromR0 = MPI_REQUEST_NULL;
 
 MPI_Win _winStopFromR0;
 // exposed by _winStopFromR0 for the whole run (searchers are recreated when Threads changes)
@@ -380,7 +379,6 @@ DummyType _requestTT         = 0;
 DummyType _requestStat       = 0;
 DummyType _requestInput      = 0;
 DummyType _requestMove       = 0;
-//DummyType _requestStopFromR0 = 0;
 
 DummyType _winStopFromR0 = 0;
 
