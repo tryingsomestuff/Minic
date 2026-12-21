@@ -1,6 +1,7 @@
 #include "searcher.hpp"
 
 #include "com.hpp"
+#include "distributed.h"
 #include "dynamicConfig.hpp"
 #include "logging.hpp"
 #include "moveApply.hpp"
@@ -8,6 +9,8 @@
 
 TimeType Searcher::getCurrentMoveMs()const{
    if (ThreadPool::instance().main().getData().isPondering || ThreadPool::instance().main().getData().isAnalysis) { return INFINITETIME; }
+   // the other MPI processes search until rank 0 stops them (see Distributed::stopFromR0)
+   if (!Distributed::isMainProcess()) { return INFINITETIME; }
 
    TimeType ret = currentMoveMs;
    if (TimeMan::isDynamic) {
