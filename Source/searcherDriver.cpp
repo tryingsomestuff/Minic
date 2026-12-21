@@ -243,9 +243,10 @@ void Searcher::searchDriver(bool postMove) {
                }
             }
          }
-         // stockfish like thread management (not for co-searcher)
-         else if (!subSearch) {
-            const auto i = (id() - 1) % threadSkipSize;
+         // stockfish like thread management (not for co-searcher): every worker but the main one of rank 0 skips depths,
+         // numbered across processes, otherwise the main workers of all MPI processes would search the same depths
+         if (!subSearch && (Distributed::rank > 0 || !isMainThread())) {
+            const auto i = (static_cast<size_t>(Distributed::rank) * ThreadPool::instance().size() + id() - 1) % threadSkipSize;
             if (((depth + skipPhase[i]) / skipSize[i]) % 2){
                Logging::LogIt(Logging::logInfo) << "Thread " << id() << " skipping depth " << static_cast<int>(depth);
                continue; // next depth

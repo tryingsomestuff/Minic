@@ -618,24 +618,31 @@ finishes earlier), so helpers do not compete with the cheap first iteration.
 
 ### Depth skipping
 
-A helper with index `i = (id - 1) % 20` skips depth `d` when
+A worker with index `i = (rank * Threads + id - 1) % 20` skips depth `d` when
 `((d + skipPhase[i]) / skipSize[i]) % 2` is odd, a scheme taken from
-Stockfish:
+Stockfish. `rank` is the MPI process (0 without MPI), so the index runs on
+across processes:
 
 ```cpp
 constexpr array1d<int,threadSkipSize> skipSize  = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
 constexpr array1d<int,threadSkipSize> skipPhase = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
 ...
-const auto i = (id() - 1) % threadSkipSize;
-if (((depth + skipPhase[i]) / skipSize[i]) % 2){
-   ...
-   continue; // next depth
+if (!subSearch && (Distributed::rank > 0 || !isMainThread())) {
+   const auto i = (static_cast<size_t>(Distributed::rank) * ThreadPool::instance().size() + id() - 1) % threadSkipSize;
+   if (((depth + skipPhase[i]) / skipSize[i]) % 2){
+      ...
+      continue; // next depth
+   }
 }
 ```
 
 For example, helper 1 searches depths 2, 4, 6, ...; helper 2 searches 1, 3,
 5, ...; helper 3 searches 1, 4, 5, 8, 9, ...; helper 4 searches 3, 4, 7, 8, ...
-The main worker never skips. Helpers are thus spread over different depths,
+Only the main worker of rank 0 never skips: the main worker of another MPI
+process skips like a helper, otherwise every process would search the same
+depths (measured with `Tools/mpi/mpibench.py`, 50 positions at depth 16, 4
+runs: 4 processes reached the depth 1.03 times faster than one thread in
+geometric mean before, 1.26 times after). Helpers are thus spread over different depths,
 which diversifies the trees and makes some helpers reach deeper iterations
 earlier. The skip sits inside the MultiPV loop, so with several PVs every line
 of a skipped depth is skipped.
