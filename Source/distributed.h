@@ -76,6 +76,8 @@ struct EntryHash {
    Hash      h = nullHash;
    TT::Entry e;
 };
+// sent as raw bytes (MPI_CHAR, sizeof(EntryHash) per entry)
+static_assert(std::is_trivially_copyable_v<EntryHash>);
 
 template<typename T> struct TraitMpiType {};
 // cannot be constexpr because involves static_cast in MPI types

@@ -708,10 +708,12 @@ off, every `Distributed::` function is a stub, so the rest of the code needs no
 
 **Caveats** ([distributed.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/distributed.cpp)):
 - Only entries with depth `> _ttMinDepth` (3) are shared.
-- They go through a double buffer of `distributedTTBufSize` (16) entries.
-- If the previous `MPI_Iallgather` has not completed, the buffer is reused and
-  entries are lost (counted as overruns).
-- Received entries always replace local ones.
+- They go through a double buffer of `distributedTTBufSize` (256) entries.
+- If the previous `MPI_Iallgather` has not completed, a full buffer keeps the
+  deeper of each new entry and the entry at a rotating cursor; the other is lost
+  (counted, logged per search by `syncTT()`).
+- Received entries replace local ones, except a deeper local entry of the same
+  position (`TT::setSharedEntry()`).
 - `//#define DEBUG_DISTRIBUTED` in `distributed.h` enables per-rank traces.
 - Energy reporting (`energyMonitor.cpp`) also reduces power figures across ranks.
 - See [optional distributed search](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#optional-distributed-search).

@@ -737,12 +737,17 @@ The design extends Lazy SMP across processes:
 - TT entries written by a main worker (`TT::setEntry()` passes
   `isMainThread()` as its `distribute` argument) with depth greater than 3
   are copied (if a `try_lock` succeeds)
-  into a send buffer of `distributedTTBufSize` entries (default 16; exposed
+  into a send buffer of `distributedTTBufSize` entries (default 256; exposed
   as an option, range 4 to 8192, only in `WITH_SEARCH_TUNING` builds). When the buffer is full and the previous nonblocking
-  all-gather has completed, received entries are written into the local TT
-  (always replacing) and the buffer is sent; otherwise the buffer is
-  overwritten and those entries are lost (overruns are counted and logged).
-  `syncTT()` completes outstanding exchanges at the end of each search.
+  all-gather has completed, the entries received from the other ranks are
+  stored (`TT::setSharedEntry()`: like a local store, except that a deeper
+  local entry of the same position is kept) and the buffer is sent. While the
+  previous all-gather is still in flight, a full buffer keeps the deeper of
+  each new entry and the entry at a rotating cursor; the other one is lost.
+  `syncTT()` completes outstanding exchanges at the end of each search and
+  logs per rank the entries offered, sent, dropped, received and stored (with
+  `-minOutputLevel 0`; about 12 to 18 % are dropped with 2 to 4 processes on
+  one machine).
 - Node counters are summed with nonblocking all-reductions polled from
   `timeCheck()`.
 - Dedicated communicators separate input, TT, statistics, moves and stopping.

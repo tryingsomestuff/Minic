@@ -116,7 +116,13 @@ void setEntry(Searcher &context, Hash h, Move m, ScoreType s, ScoreType eval, Bo
    if (distribute) Distributed::setEntry(h, e);
 }
 
-void _setEntry(Hash h, const Entry &e) { table[h & (ttSize - 1)] = e; }
+bool setSharedEntry(Hash h, const Entry &e) {
+   Entry &slot = table[h & (ttSize - 1)];
+   const bool samePosition = (slot.h ^ slot._data1 ^ slot._data2) == Hash64to32(h);
+   if (samePosition && slot.d > e.d) return false;
+   slot = e;
+   return true;
+}
 
 void getPV(const Position &p, Searcher &context, PVList &pv) {
    TT::Entry e;

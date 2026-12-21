@@ -61,14 +61,15 @@ std::vector<EntryHash> _ttBufRecv;
 uint8_t     _doubleBufferTTParity;
 std::mutex  _ttMutex;
 uint64_t    _nbTTTransfert;
-uint64_t    _nbTTBufferOverruns;
+uint64_t    _ttReplaceCursor; // where a full send buffer takes a deeper entry
 
 // TT exchange counters of the current search, in entries (printed by syncTT)
 struct TTExchangeStats {
    uint64_t offered  = 0; // entries deep enough given to setEntry
    uint64_t sent     = 0;
-   uint64_t dropped  = 0; // lost while the previous exchange was still in flight
+   uint64_t dropped  = 0; // lost (the new one or a shallower one) while the previous exchange was still in flight
    uint64_t received = 0; // valid entries from the other ranks
+   uint64_t applied  = 0; // received entries stored in the local TT
 };
 TTExchangeStats _ttStats;
 
@@ -120,7 +121,7 @@ void init() {
    _ttBufRecv.resize(worldSize * _ttBufSize);
    _ttCurPos      = 0ull;
    _nbTTTransfert = 0ull;
-   _nbTTBufferOverruns = 0ull;
+   _ttReplaceCursor = 0ull;
    _doubleBufferTTParity = 0;
 }
 
@@ -271,7 +272,7 @@ void receiveTT() {
       const auto& i = _ttBufRecv[k];
       if (i.h == nullHash) continue;
       ++_ttStats.received;
-      TT::_setEntry(i.h, i.e); // always replace (favour data from other process)
+      if (TT::setSharedEntry(i.h, i.e)) ++_ttStats.applied;
    }
 }
 
@@ -284,8 +285,16 @@ void setEntry(const Hash h, const TT::Entry& e) {
       if (_ttMutex.try_lock()) { // this can be called from multiple threads of this process !
          DEBUGCOUT("lock ok")
          ++_ttStats.offered;
-         const uint8_t writeBuffer = _doubleBufferTTParity % 2;
-         _ttBufSend[writeBuffer][_ttCurPos++] = {h, e};
+         auto& writeBuffer = _ttBufSend[_doubleBufferTTParity % 2];
+         if (_ttCurPos < _ttBufSize) writeBuffer[_ttCurPos++] = {h, e};
+         else {
+            // full while the previous exchange is still in flight: one of the new entry and the entry at the cursor
+            // is lost, keep the deeper one
+            auto& slot = writeBuffer[_ttReplaceCursor];
+            _ttReplaceCursor = (_ttReplaceCursor + 1) % _ttBufSize;
+            if (e.d >= slot.e.d) slot = {h, e};
+            ++_ttStats.dropped;
+         }
          if (_ttCurPos == _ttBufSize) { // buffer is full
             DEBUGCOUT("buffer full")
             // if previous comm is done then use data and launch another one
@@ -294,20 +303,12 @@ void setEntry(const Hash h, const TT::Entry& e) {
             if (flag) {
                // receive previous data (if this is not the first send)
                if (_nbTTTransfert > 0) receiveTT();
-               // send current buffer (writeBuffer)
                DEBUGCOUT("sending data " + std::to_string(_nbTTTransfert))
-               asyncAllGather(_ttBufSend[writeBuffer].data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
+               asyncAllGather(writeBuffer.data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
                ++_nbTTTransfert;
                _ttStats.sent += _ttBufSize;
                // switch to other buffer and reset position
                ++_doubleBufferTTParity;
-               _ttCurPos = 0ull;
-            }
-            else {
-               // previous comm not done: the buffer is reused, its entries are lost (counted in _ttStats)
-               ++_nbTTBufferOverruns;
-               _ttStats.dropped += _ttBufSize;
-               DEBUGCOUT("previous comm not done, reusing buffer")
                _ttCurPos = 0ull;
             }
          }
@@ -351,12 +352,11 @@ void syncTT() { // only called from main thread
    Logging::LogIt(Logging::logInfo) << "... ok";
    
    Logging::LogIt(Logging::logInfo) << "Rank " << rank << " TT exchange: offered " << _ttStats.offered << ", sent " << _ttStats.sent
-                                    << ", dropped " << _ttStats.dropped << " (" << _nbTTBufferOverruns << " overruns), received "
-                                    << _ttStats.received;
+                                    << ", dropped " << _ttStats.dropped << ", received "
+                                    << _ttStats.received << ", applied " << _ttStats.applied;
    _ttStats = {};
    
    _nbTTTransfert = 0;
-   _nbTTBufferOverruns = 0;
    _ttCurPos = 0;
    _requestTT = MPI_REQUEST_NULL;
 }

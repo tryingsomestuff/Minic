@@ -89,6 +89,8 @@ bool getEntry(Searcher& context, const Position& p, Hash h, DepthType d, Entry& 
 
 void setEntry(Searcher& context, Hash h, Move m, ScoreType s, ScoreType eval, Bound b, DepthType d, bool distribute = false);
 
-void _setEntry(Hash h, const Entry& e);
+// store an entry received from another MPI process (already encoded): it replaces the slot like a local store,
+// except a deeper local entry of the same position; returns whether it was stored
+bool setSharedEntry(Hash h, const Entry& e);
 
 } // namespace TT

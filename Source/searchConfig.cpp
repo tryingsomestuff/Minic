@@ -78,7 +78,7 @@ CONST_SEARCH_TUNING ScoreType ttBetaCutMargin       = 64;
 CONST_SEARCH_TUNING ScoreType lazySortThreshold     = -491;
 CONST_SEARCH_TUNING ScoreType lazySortThresholdQS   = -512;
 
-CONST_SEARCH_TUNING int       distributedTTBufSize  = 16;
+CONST_SEARCH_TUNING int       distributedTTBufSize  = 256;
 
 CONST_SEARCH_TUNING ScoreType rootBestMoveBonus     = 15000;
 CONST_SEARCH_TUNING ScoreType ttMoveBonus           = 14000;
