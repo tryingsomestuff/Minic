@@ -63,6 +63,15 @@ std::mutex  _ttMutex;
 uint64_t    _nbTTTransfert;
 uint64_t    _nbTTBufferOverruns;
 
+// TT exchange counters of the current search, in entries (printed by syncTT)
+struct TTExchangeStats {
+   uint64_t offered  = 0; // entries deep enough given to setEntry
+   uint64_t sent     = 0;
+   uint64_t dropped  = 0; // lost while the previous exchange was still in flight
+   uint64_t received = 0; // valid entries from the other ranks
+};
+TTExchangeStats _ttStats;
+
 void checkError(int err, const std::string& context) {
    if (err != MPI_SUCCESS) {
       char error_string[MPI_MAX_ERROR_STRING];
@@ -255,6 +264,17 @@ Counter counter(Stats::StatId id) {
    return global != 0 ? global : ThreadPool::instance().counter(id, true);
 }
 
+// write the entries received from the other ranks into the local TT (the all-gather also returns ours)
+void receiveTT() {
+   for (size_t k = 0; k < _ttBufRecv.size(); ++k) {
+      if (k / _ttBufSize == static_cast<size_t>(rank)) continue;
+      const auto& i = _ttBufRecv[k];
+      if (i.h == nullHash) continue;
+      ++_ttStats.received;
+      TT::_setEntry(i.h, i.e); // always replace (favour data from other process)
+   }
+}
+
 void setEntry(const Hash h, const TT::Entry& e) {
    if (!moreThanOneProcess()) return;
    DEBUGCOUT("set entry")
@@ -263,6 +283,7 @@ void setEntry(const Hash h, const TT::Entry& e) {
       DEBUGCOUT("depth ok")
       if (_ttMutex.try_lock()) { // this can be called from multiple threads of this process !
          DEBUGCOUT("lock ok")
+         ++_ttStats.offered;
          const uint8_t writeBuffer = _doubleBufferTTParity % 2;
          _ttBufSend[writeBuffer][_ttCurPos++] = {h, e};
          if (_ttCurPos == _ttBufSize) { // buffer is full
@@ -272,33 +293,20 @@ void setEntry(const Hash h, const TT::Entry& e) {
             checkError(MPI_Test(&_requestTT, &flag, MPI_STATUS_IGNORE), "MPI_Test in setEntry");
             if (flag) {
                // receive previous data (if this is not the first send)
-               if (_nbTTTransfert > 0) {
-#ifdef DEBUG_DISTRIBUTED
-                  static uint64_t received = 0;
-#endif
-                  DEBUGCOUT("buffer received " +std::to_string(received++))
-                  for (const auto& i : _ttBufRecv) {
-                     if (i.h != nullHash) { // Only process valid entries
-                        TT::_setEntry(i.h, i.e); // always replace (favour data from other process)
-                     }
-                  }
-               }
+               if (_nbTTTransfert > 0) receiveTT();
                // send current buffer (writeBuffer)
                DEBUGCOUT("sending data " + std::to_string(_nbTTTransfert))
                asyncAllGather(_ttBufSend[writeBuffer].data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
                ++_nbTTTransfert;
+               _ttStats.sent += _ttBufSize;
                // switch to other buffer and reset position
                ++_doubleBufferTTParity;
                _ttCurPos = 0ull;
             }
             else {
-               // Previous comm not done, reset position and overwrite old data in same buffer
-               // This means we're losing TT entries - track this for monitoring
+               // previous comm not done: the buffer is reused, its entries are lost (counted in _ttStats)
                ++_nbTTBufferOverruns;
-               if (_nbTTBufferOverruns % 100 == 1) { // Log occasionally to avoid spam
-                  Logging::LogIt(Logging::logWarn) << "Rank " << rank << ": TT buffer overrun #" 
-                                                    << _nbTTBufferOverruns << " (MPI send slower than generation)";
-               }
+               _ttStats.dropped += _ttBufSize;
                DEBUGCOUT("previous comm not done, reusing buffer")
                _ttCurPos = 0ull;
             }
@@ -322,9 +330,7 @@ void syncTT() { // only called from main thread
    const auto waitAndReceive = [] {
       if (_requestTT == MPI_REQUEST_NULL) return;
       checkError(MPI_Wait(&_requestTT, MPI_STATUS_IGNORE), "MPI_Wait in syncTT");
-      for (const auto& i : _ttBufRecv) {
-         if (i.h != nullHash) TT::_setEntry(i.h, i.e);
-      }
+      receiveTT();
    };
    waitAndReceive();
    // catch up with the ranks that sent more: the entries not sent yet, then empty buffers
@@ -332,6 +338,7 @@ void syncTT() { // only called from main thread
       DEBUGCOUT("sync TT catchup")
       auto& sendBuffer = _ttBufSend[_doubleBufferTTParity % 2];
       std::fill(sendBuffer.begin() + static_cast<std::ptrdiff_t>(_ttCurPos), sendBuffer.end(), EntryHash{});
+      _ttStats.sent += _ttCurPos;
       _ttCurPos = 0ull;
       asyncAllGather(sendBuffer.data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
       ++_nbTTTransfert;
@@ -343,9 +350,10 @@ void syncTT() { // only called from main thread
    
    Logging::LogIt(Logging::logInfo) << "... ok";
    
-   if (_nbTTBufferOverruns > 0) {
-      Logging::LogIt(Logging::logInfo) << "Rank " << rank << ": Total TT buffer overruns: " << _nbTTBufferOverruns;
-   }
+   Logging::LogIt(Logging::logInfo) << "Rank " << rank << " TT exchange: offered " << _ttStats.offered << ", sent " << _ttStats.sent
+                                    << ", dropped " << _ttStats.dropped << " (" << _nbTTBufferOverruns << " overruns), received "
+                                    << _ttStats.received;
+   _ttStats = {};
    
    _nbTTTransfert = 0;
    _nbTTBufferOverruns = 0;

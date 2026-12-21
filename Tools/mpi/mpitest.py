@@ -205,6 +205,7 @@ def main():
    parser.add_argument("--engine-args", default="", help="extra engine arguments, for example '-minOutputLevel 0'")
    parser.add_argument("--log", action="store_true", help="print the engine output of failed runs")
    parser.add_argument("--log-lines", type=int, default=30, help="lines of output and error printed by --log")
+   parser.add_argument("--dump", help="append the whole output of every run to this file")
    args = parser.parse_args()
 
    if not os.path.exists(args.exe):
@@ -230,6 +231,10 @@ def main():
          finally:
             e.kill()
          failures += status == "FAIL"
+         if args.dump:
+            e.drain()
+            with open(args.dump, "a") as f:
+               f.write(f"### {status} {name} np={args.np} run={r + 1}\n" + "\n".join(e.log) + "\n")
          print(f"{status} {name} np={args.np} run={r + 1} ({time.time() - start:.1f}s): {detail}", flush=True)
          if status == "FAIL" and args.log:
             e.drain()
