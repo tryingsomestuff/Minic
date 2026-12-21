@@ -215,8 +215,9 @@ void Searcher::searchDriver(bool postMove) {
    }
 
    // forced move detection
-   // only main thread here (stopflag will be triggered anyway for other threads if needed)
-   if (!Distributed::moreThanOneProcess() && isMainThread() && DynamicConfig::multiPV == 1 && isFiniteTimeSearch && currentMoveMs > 100) { ///@todo should work with nps here
+   // only main thread here (stopflag will be triggered anyway for other threads if needed), and only on rank 0, which
+   // decides when every process stops
+   if (Distributed::isMainProcess() && isMainThread() && DynamicConfig::multiPV == 1 && isFiniteTimeSearch && currentMoveMs > 100) { ///@todo should work with nps here
       _data.score = pvs<true>(matedScore(0), matingScore(0), p, 1, 0, _data.pv, _data.seldepth, 0, isInCheck, false); // depth 1 search to get real valid moves
       // only one : check evasion or zugzwang
       if (rootScores.size() == 1) {

@@ -320,7 +320,8 @@ cap prevents it from exceeding the requested time).
 
 When only one legal move exists, searching deeply is pointless. The driver
 detects this with a one-ply root search, performed only by the main worker of
-a single-process, single-PV, finite-clock search (`isFiniteTimeSearch`: no node
+rank zero (the only process deciding when an MPI search stops), in a
+single-PV, finite-clock search (`isFiniteTimeSearch`: no node
 or skill depth limit, `currentMoveMs < INFINITETIME`, a known remaining clock
 (`isDynamic`), not pondering/analysing) with `currentMoveMs > 100`:
 
