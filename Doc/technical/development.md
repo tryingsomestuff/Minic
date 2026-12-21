@@ -407,9 +407,11 @@ Tools/mpi/mpitest.py --np 2 --log --engine-args "-minOutputLevel 0" stop
 | `threads` | Timed games across `setoption name Threads` changes. |
 | `xboard` | XBoard: the engine plays both sides (`go` each move), then `?` during a search. |
 
-A scenario fails when an answer does not come within `--timeout` seconds, when
+A scenario fails when an answer does not come within `--timeout` seconds
+(`--startup-timeout` for the first one, as starting MPI can take seconds), when
 the engine refuses a command ("already in progress"), or when the processes
-do not exit after `quit`. With OpenMPI it adds `--oversubscribe`, so more
+do not exit after `quit`. `--log` prints the end of the output and error
+streams of a failed run (`--log-lines`). With OpenMPI it adds `--oversubscribe`, so more
 processes than cores can run on one machine. Some MPI distributions (OpenMPI 5
 here) cannot start a process without `mpirun`: always go through `mpirun`, even
 for one process.

@@ -32,6 +32,7 @@ class Engine:
    def __init__(self, args, protocol):
       cmd = [args.mpirun, *args.mpirun_args.split(), "-np", str(args.np), args.exe, "-" + protocol, *args.engine_args.split()]
       self.timeout = args.timeout
+      self.startup_timeout = args.startup_timeout
       self.err = tempfile.TemporaryFile(mode="w+")
       self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True, bufsize=1,
                                 start_new_session=True)
@@ -76,6 +77,16 @@ class Engine:
       except subprocess.TimeoutExpired:
          return False
 
+   def drain(self):
+      """Moves the output not read yet into the log."""
+      while True:
+         try:
+            line = self.lines.get_nowait()
+         except queue.Empty:
+            return
+         if line is not None:
+            self.log.append(line)
+
    def stderr(self):
       self.err.seek(0)
       return self.err.read().splitlines()
@@ -91,7 +102,7 @@ class Engine:
 
 def uci_start(e):
    e.send("uci")
-   e.expect("uciok")
+   e.expect("uciok", e.startup_timeout)
    e.send("isready")
    e.expect("readyok")
 
@@ -155,7 +166,7 @@ def scenario_threads(e, args):
 
 def scenario_xboard(e, args):
    e.send("xboard", "protover 2")
-   e.expect("feature done=1")
+   e.expect("feature done=1", e.startup_timeout)
    e.send("new", "sd 8")
    # the engine plays both sides: each "go" makes it play the side to move
    for _ in range(min(args.plies, 20)):
@@ -187,11 +198,13 @@ def main():
    parser.add_argument("--plies", type=int, default=40, help="plies of a game scenario")
    parser.add_argument("--clock", type=int, default=10000, help="initial clock (ms) of the game scenarios")
    parser.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for an answer or an exit")
+   parser.add_argument("--startup-timeout", type=float, default=60.0, help="seconds to wait for the first answer (MPI start)")
    parser.add_argument("--mpirun", default="mpirun")
    parser.add_argument("--mpirun-args", default="--oversubscribe" if shutil.which("ompi_info") else "",
                        help="extra mpirun arguments (default --oversubscribe with OpenMPI)")
    parser.add_argument("--engine-args", default="", help="extra engine arguments, for example '-minOutputLevel 0'")
    parser.add_argument("--log", action="store_true", help="print the engine output of failed runs")
+   parser.add_argument("--log-lines", type=int, default=30, help="lines of output and error printed by --log")
    args = parser.parse_args()
 
    if not os.path.exists(args.exe):
@@ -219,8 +232,9 @@ def main():
          failures += status == "FAIL"
          print(f"{status} {name} np={args.np} run={r + 1} ({time.time() - start:.1f}s): {detail}", flush=True)
          if status == "FAIL" and args.log:
-            print("\n".join("   | " + l for l in e.log[-30:]))
-            print("\n".join("   ! " + l for l in e.stderr()[-30:]))
+            e.drain()
+            print("\n".join("   | " + l for l in e.log[-args.log_lines:]))
+            print("\n".join("   ! " + l for l in e.stderr()[-args.log_lines:]))
    sys.exit(1 if failures else 0)
 
 
