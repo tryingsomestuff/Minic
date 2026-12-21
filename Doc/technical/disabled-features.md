@@ -716,6 +716,9 @@ off, every `Distributed::` function is a stub, so the rest of the code needs no
   position (`TT::setSharedEntry()`).
 - `//#define DEBUG_DISTRIBUTED` in `distributed.h` enables per-rank traces.
 - Energy reporting (`energyMonitor.cpp`) also reduces power figures across ranks.
+- Tested with OpenMPI 5 on one machine (2 to 4 processes) by
+  [Tools/mpi/mpitest.py](https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py)
+  and the `mpi` CI job; not on several machines.
 - See [optional distributed search](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#optional-distributed-search).
 
 ## Play style and variant runtime options

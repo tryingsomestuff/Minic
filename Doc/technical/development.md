@@ -161,7 +161,8 @@ The cases are `perft_test`, `see_test`, `gameinfo_test`, `pawnhistory_test`,
 `see_cli_test` and `kpk_test`, plus the time-management safety cases
 `time_sudden_inc_test`, `time_sudden_noinc_test`, `time_burst_test`,
 `time_xboard_burst_test`, `time_movestogo_vary_test`, `time_fixed_test`,
-`time_ponder_test` and `time_lag_test` (select them with `-k time_`).
+`time_ponder_test` and `time_lag_test` (select them with `-k time_`), and the
+optional `test_mpi` (skipped without an MPI build).
 Each case starts a separate engine process and asserts its exit code. The
 [test README](https://github.com/tryingsomestuff/Minic/blob/master/Test/README.md) describes every case. The developer
 commands behind the two most specific ones are:
@@ -387,8 +388,9 @@ repository's clang-format configuration (Google-based, 3-space indentation,
 
 ## Testing and debugging the MPI build
 
-The pytest suite does not cover `WITH_MPI`. Build with `MPI=1 NOPROFILE=1 make`,
-then run
+The pytest suite only covers `WITH_MPI` through the optional `test_mpi` case
+(a game and a `quit` with 2 processes, skipped without an MPI build). Build
+with `MPI=1 NOPROFILE=1 make`, then run
 [Tools/mpi/mpitest.py](https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py),
 which starts `mpirun -np N` and talks to rank 0 like a GUI:
 
@@ -455,6 +457,11 @@ pytest tournament copy. Useful variables:
 | `SYZYGY_PATH=<dir>` | Adds tablebase analysis and probing when the directory exists. |
 
 On `master`, the report is published on the project's GitHub Pages site.
+
+A second job, `mpi`, installs OpenMPI, builds the distributed engine with
+`MPI=1 NOPROFILE=1 make` and runs every scenario of `Tools/mpi/mpitest.py`
+with 2 processes (see
+[Testing and debugging the MPI build](#testing-and-debugging-the-mpi-build)).
 
 Coverage checks that a path was exercised, not that its heuristic is beneficial.
 For invariants, also use the corresponding debug checks with assertions enabled

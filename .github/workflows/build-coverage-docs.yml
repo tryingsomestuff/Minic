@@ -53,3 +53,24 @@ jobs:
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         publish_dir: _site
+
+  mpi:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.x'
+
+    - name: Install GCC and OpenMPI
+      run: |
+        sudo apt update
+        sudo apt install g++ openmpi-bin libopenmpi-dev
+
+    - name: Build the MPI engine
+      run: MPI=1 NOPROFILE=1 make
+
+    - name: Run the MPI scenarios
+      run: Tools/mpi/mpitest.py --np 2 --runs 2 --timeout 30

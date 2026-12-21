@@ -3,9 +3,11 @@ import os
 import sys
 import pytest
 import re
+import shutil
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 EXE = DIR + '/../Tourney/minic_dev_linux_x64'
+MPI_EXE = DIR + '/../Dist/Minic3/minic_dev_linux_x64_mpi'
 
 def run_program(input, *args):
     print("Running {} with args: {}".format(EXE, args))
@@ -203,3 +205,12 @@ def test_uci_go_right_after_bestmove():
             p.stdin.flush()
     finally:
         p.kill()
+
+# Optional, needs an MPI build (MPI=1 make) and mpirun: with 2 processes, the engine must answer a timed game and
+# exit on quit during a search (see Tools/mpi/mpitest.py for the other scenarios).
+@pytest.mark.skipif(not (os.path.exists(MPI_EXE) and shutil.which("mpirun")), reason="no MPI build or no mpirun")
+def test_mpi():
+    completed = subprocess.run([sys.executable, DIR + '/../Tools/mpi/mpitest.py', '--exe', MPI_EXE, '--np', '2', '--plies', '20', 'game', 'quit'],
+                               capture_output=True, text=True)
+    print(completed.stdout)
+    assert completed.returncode == 0

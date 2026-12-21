@@ -99,6 +99,15 @@ answered within 5 s and never refused as "already in progress": the search
 that just sent its `bestmove` may still be finishing its driver, and the new
 `go` waits for it instead of being dropped (a stalled connection in a GUI).
 
+### `test_mpi`
+
+**Engine:** `Dist/Minic3/minic_dev_linux_x64_mpi` through `mpirun`
+
+Optional: skipped without an MPI build (`MPI=1 make`) or `mpirun`. Runs
+[Tools/mpi/mpitest.py](../Tools/mpi/mpitest.py) with 2 processes: a 20-ply
+timed game, then `quit` during a search. Every `bestmove` must come within the
+harness timeout and every process must exit.
+
 ### `spsa_test`
 
 **Engine arguments:** `-spsa`

@@ -725,8 +725,14 @@ stops with a fatal error.
 
 The design extends Lazy SMP across processes:
 
-- Rank zero reads commands and broadcasts each input line and the played move;
-  other ranks silence their output.
+- Rank zero reads commands and broadcasts each input line (its length first)
+  and the played and ponder moves; other ranks silence their output (with
+  `-minOutputLevel` their GUI output is printed as comments).
+- Each command goes with the number of searches rank zero had answered when
+  it read it (`answeredSearches` in `com.cpp`). Another rank processes the
+  command only once its own search has answered as many, so a `position` sent
+  right after a `bestmove` cannot change the position a slower rank is still
+  playing on.
 - Secondary processes search with `MAX_DEPTH` and `INFINITETIME`: they never
   decide to stop by themselves, but pull rank zero's stop state through a
   one-sided MPI window, in `timeCheck()` and after each depth
@@ -752,6 +758,11 @@ The design extends Lazy SMP across processes:
 - Node counters are summed with nonblocking all-reductions polled from
   `timeCheck()`.
 - Dedicated communicators separate input, TT, statistics, moves and stopping.
+  On each communicator, every rank posts the same collectives in the same
+  order. Ranks post a varying number of asynchronous exchanges during a search
+  (TT, statistics), so `syncTT()` and `syncStat()` first agree on their count
+  (a reduction), then wait and catch up. The energy reports
+  (`energyMonitor.cpp`) are reductions too and run on every rank, also at exit.
 
 With more than one process, the engine name reported to UCI and XBoard (base
 version, commit and an optional `-dirty` marker) gets a `_<N>proc` suffix.
