@@ -218,11 +218,14 @@ bool receiveMoves(Move move, Move ponderMove) {
    Logging::LogIt(Logging::logInfo) << "move " << ToString(move) << " (state " << static_cast<int>(state) << ")";
    Logging::LogIt(Logging::logInfo) << "ponder move " << ToString(ponderMove);
 
-   // share the same move with all process
+   // share the same move and ponder move with all process
    if (Distributed::moreThanOneProcess()) {
+      array1d<Move, 2> moves = {move, ponderMove};
       // don't rely on Bcast to do a "passive wait", most implementation is doing a busy-wait, so use 100% cpu
-      Distributed::asyncBcast(&move, 1, Distributed::_requestMove, Distributed::_commMove);
+      Distributed::asyncBcast(moves.data(), 2, Distributed::_requestMove, Distributed::_commMove);
       Distributed::waitRequest(Distributed::_requestMove);
+      move       = moves[0];
+      ponderMove = moves[1];
    }
    // rank 0 counts its answer before the GUI can see it, the other ranks once their position is updated (see readLine)
    if (Distributed::isMainProcess()) ++answeredSearches;
