@@ -179,8 +179,6 @@ void init(const Protocol pr) {
 }
 
 void readLine() {
-   const size_t bufSize = 4096*10;
-   char buffer[bufSize]; // only usefull if WITH_MPI
    // only main process read stdin (either with or with mpi)
    if (Distributed::isMainProcess()) {
       Logging::LogIt(Logging::logInfo) << "Waiting for input ...";
@@ -191,24 +189,20 @@ void readLine() {
          command = "quit";
       }
       Logging::LogIt(Logging::logInfo) << "Received command : \"" << command << "\"";
-      assert(command.size() < bufSize - sizeof(uint64_t));
-      strcpy(buffer, command.c_str()); // only usefull if WITH_MPI
-      const uint64_t answered = answeredSearches.load();
-      memcpy(buffer + bufSize - sizeof(uint64_t), &answered, sizeof(uint64_t));
    }
-   // in a multi-process context, bcast the buffer (and sync the command string)
+   // in a multi-process context, bcast the command: its size and the searches rank 0 had answered, then the text
    if (Distributed::moreThanOneProcess()) {
+      array1d<Counter, 2> header = {command.size(), answeredSearches.load()};
       // don't rely on Bcast to do a "passive wait", most implementation is doing a busy-wait, so use 100% cpu
-      Distributed::asyncBcast(buffer, bufSize, Distributed::_requestInput, Distributed::_commInput);
+      Distributed::asyncBcast(header.data(), 2, Distributed::_requestInput, Distributed::_commInput);
       Distributed::waitRequest(Distributed::_requestInput);
-      // other ranks
+      if (!Distributed::isMainProcess()) command.resize(header[0]);
+      Distributed::asyncBcast(command.data(), static_cast<int>(header[0]), Distributed::_requestInput, Distributed::_commInput);
+      Distributed::waitRequest(Distributed::_requestInput);
+      // a command rank 0 read after its search answered (the next "position" and "go" after a bestmove...) must not
+      // be processed before this rank's search answered too: it would change the position that search plays on
       if (!Distributed::isMainProcess()) {
-         command = buffer;
-         // a command rank 0 read after its search answered (the next "position" and "go" after a bestmove...) must not
-         // be processed before this rank's search answered too: it would change the position that search plays on
-         uint64_t answered = 0;
-         memcpy(&answered, buffer + bufSize - sizeof(uint64_t), sizeof(uint64_t));
-         while (answeredSearches.load() < answered) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+         while (answeredSearches.load() < header[1]) std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
    }
 }
