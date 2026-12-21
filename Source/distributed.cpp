@@ -13,6 +13,9 @@
 #include "logging.hpp"
 #include "stats.hpp"
 
+// Collectives (blocking or not) must be posted by every rank in the same order on each communicator.
+// Ranks post a varying number of asynchronous exchanges during a search (TT, statistics), so before waiting
+// on such an exchange the ranks first agree on how many were posted (see syncTT and syncStat).
 namespace Distributed {
 int         worldSize;
 int         rank;
@@ -296,42 +299,31 @@ void syncTT() { // only called from main thread
    if (!moreThanOneProcess()) return;
    Logging::LogIt(Logging::logInfo) << "Syncing TT";
    
-   // First, ensure any pending TT transfer is complete
-   DEBUGCOUT("sync TT initial wait")
-   if (_requestTT != MPI_REQUEST_NULL) {
-      checkError(MPI_Wait(&_requestTT, MPI_STATUS_IGNORE), "MPI_Wait in syncTT initial");
-      // Process received data
-      if (_nbTTTransfert > 0) {
-         for (const auto& i : _ttBufRecv) {
-            if (i.h != nullHash) {
-               TT::_setEntry(i.h, i.e);
-            }
-         }
-      }
-   }
-   
-   // Synchronize transfer counts across all processes
-   uint64_t globalNbPoll = 0ull;
-   allReduceMax(&_nbTTTransfert, &globalNbPoll, 1, _commTT2);
-   DEBUGCOUT("sync TT " + std::to_string(_nbTTTransfert) + " " + std::to_string(globalNbPoll))
-   
-   // Make sure all processes have done the same number of transfers
-   while (_nbTTTransfert < globalNbPoll) {
-      DEBUGCOUT("sync TT catchup")
-      // Send a partial buffer or empty buffer to catch up
-      std::lock_guard<std::mutex> lock(_ttMutex);
-      const uint8_t sendBuffer = _doubleBufferTTParity % 2;
-      asyncAllGather(_ttBufSend[sendBuffer].data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
-      checkError(MPI_Wait(&_requestTT, MPI_STATUS_IGNORE), "MPI_Wait in syncTT catchup");
-      ++_nbTTTransfert;
-      // Process received data
+   std::lock_guard<std::mutex> lock(_ttMutex);
+   // agree on the transfer count before waiting: a rank waiting on a transfer the others have not posted yet
+   // would never reach this reduction
+   uint64_t globalNbTransfert = 0ull;
+   allReduceMax(&_nbTTTransfert, &globalNbTransfert, 1, _commTT2);
+   DEBUGCOUT("sync TT " + std::to_string(_nbTTTransfert) + " " + std::to_string(globalNbTransfert))
+   const auto waitAndReceive = [] {
+      if (_requestTT == MPI_REQUEST_NULL) return;
+      checkError(MPI_Wait(&_requestTT, MPI_STATUS_IGNORE), "MPI_Wait in syncTT");
       for (const auto& i : _ttBufRecv) {
-         if (i.h != nullHash) {
-            TT::_setEntry(i.h, i.e);
-         }
+         if (i.h != nullHash) TT::_setEntry(i.h, i.e);
       }
+   };
+   waitAndReceive();
+   // catch up with the ranks that sent more: the entries not sent yet, then empty buffers
+   while (_nbTTTransfert < globalNbTransfert) {
+      DEBUGCOUT("sync TT catchup")
+      auto& sendBuffer = _ttBufSend[_doubleBufferTTParity % 2];
+      std::fill(sendBuffer.begin() + static_cast<std::ptrdiff_t>(_ttCurPos), sendBuffer.end(), EntryHash{});
+      _ttCurPos = 0ull;
+      asyncAllGather(sendBuffer.data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
+      ++_nbTTTransfert;
+      waitAndReceive();
    }
-   
+
    DEBUGCOUT("sync TT final barrier")
    sync(_commTT2, "syncTT final");
    
