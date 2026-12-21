@@ -34,7 +34,7 @@ class Engine:
       self.timeout = args.timeout
       self.startup_timeout = args.startup_timeout
       self.err = tempfile.TemporaryFile(mode="w+")
-      self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True, bufsize=1,
+      self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True, errors="replace", bufsize=1,
                                 start_new_session=True)
       self.lines = queue.Queue()
       self.log = []
