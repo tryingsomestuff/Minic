@@ -151,7 +151,7 @@ complete inventory, including search and evaluation switches, is in
 
 | Gate | What it would do | Caveat visible in the code |
 |---|---|---|
-| `WITH_MPI` | Multi-process ("distributed") search sharing TT entries and statistics. | `build.sh` detects the uncommented line and switches to `mpiicpx`/`mpiicx`. |
+| `WITH_MPI` | Multi-process ("distributed") search sharing TT entries and statistics. | `MPI=1 make` (or uncommenting the line); `build.sh` then compiles with the MPI wrappers into `minic_dev_linux_x64_mpi`. |
 | `WITH_FMTLIB` | Colored "pretty" console output in CLI mode (`Pretty::init()`) and formatted search display. | Needs the `fmt` library; `build.sh` adds `-lfmt` only when the line is uncommented in `config.hpp`. |
 | `WITH_PGN_PARSER` | `-pgn <file>` command that converts a PGN file into an EPD-like `<file>.edp` position file. | Developer data tool, unrelated to play. |
 | `WITHOUT_FILESYSTEM` | For compilers lacking `std::filesystem`. | Also disables `WITH_GENFILE` and `WITH_DATA2BIN` and the network file-size check before loading. |

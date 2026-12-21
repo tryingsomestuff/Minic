@@ -27,6 +27,14 @@ finds each object's `.gcda` next to it. A completed optimized pass leaves
 `pgo.done`; while it is up to date, the next PGO build only copies the
 executable. `NOLTO=1` drops `-flto` for faster iterations.
 
+## MPI build
+
+`MPI=1 make` (or an uncommented `WITH_MPI` in `Source/config.hpp`) builds the
+distributed engine `Dist/Minic3/minic_dev_linux_x64_mpi` with the MPI compiler
+wrappers: `MPICXX`/`MPICC` if set, else the first found of `mpiicpx`/`mpicxx`
+and `mpiicx`/`mpicc`. The PGO training run goes through `mpirun -np 1`, as some
+MPI distributions cannot start a process without `mpirun`.
+
 ## Cross-compilation toolchains
 
 | Script | Toolchain | Location |

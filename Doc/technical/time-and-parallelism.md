@@ -715,9 +715,10 @@ Distributed search runs several Minic processes, possibly on different
 machines, that cooperate through the Message Passing Interface (MPI) library.
 `WITH_MPI` is commented out in `config.hpp`, so it is disabled by default;
 `distributed.h` then provides mostly empty inline stubs, a world size of 1 and
-`isMainProcess() == true`. Enabling it requires uncommenting `WITH_MPI`;
-`Tools/build/build.sh` detects the define and switches to the `mpiicpx`/`mpiicx`
-compiler wrappers, and the engine is started through `mpirun`.
+`isMainProcess() == true`. Enabling it requires `MPI=1 make` (or uncommenting
+`WITH_MPI`); `Tools/build/build.sh` then adds the define, compiles with the MPI
+compiler wrappers (`MPICXX`/`MPICC`, else `mpiicpx`/`mpicxx`) into
+`minic_dev_linux_x64_mpi`, and the engine is started through `mpirun`.
 `MPI_Init_thread` must provide `MPI_THREAD_MULTIPLE`, otherwise the engine
 stops with a fatal error.
 

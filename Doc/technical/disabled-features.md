@@ -698,9 +698,11 @@ processes (possibly on several machines) run Lazy SMP independently and
 exchange TT entries asynchronously. Only rank 0 reads input, which is
 broadcast to the others. Stop flags and statistics are synchronised as well.
 
-**Gate and enable.** Uncomment `WITH_MPI`. `Tools/build/build.sh` detects the
-uncommented define (`grep "^#define WITH_MPI"`) and switches to the Intel MPI
-compiler wrappers `mpiicpx`/`mpiicx`. Run with `mpirun`. When the macro is
+**Gate and enable.** Build with `MPI=1 make` (or uncomment `WITH_MPI`).
+`Tools/build/build.sh` then adds `-DWITH_MPI` and compiles with the MPI
+compiler wrappers (`MPICXX`/`MPICC` if set, else the first found of
+`mpiicpx`/`mpicxx` and `mpiicx`/`mpicc`) into `minic_dev_linux_x64_mpi`. Run
+with `mpirun`. When the macro is
 off, every `Distributed::` function is a stub, so the rest of the code needs no
 `#ifdef`.
 

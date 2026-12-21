@@ -1,16 +1,23 @@
 #!/bin/bash
 ulimit -s unlimited
 
-if grep "^#define WITH_MPI" Source/config.hpp ; then
+# MPI=1 (or an uncommented WITH_MPI in config.hpp) builds the distributed version with the MPI
+# compiler wrappers: MPICXX/MPICC if set, else the first found of Intel MPI and the generic ones
+if [ "${MPI:-0}" = "1" ] || grep -q "^#define WITH_MPI" $(dirname $0)/../../Source/config.hpp ; then
    echo "Build with mpi"
-#   if (mpirun --version | grep Open); then
-      export CXX=mpiicpx
-      export CC=mpiicx
-      which mpirun
-#   else
-#      echo "Please use OpenMPI, only validated MPI distribution with Minic"
-#      exit 1
-#   fi
+   MPIDEF=""
+   grep -q "^#define WITH_MPI" $(dirname $0)/../../Source/config.hpp || MPIDEF="-DWITH_MPI"
+   export MPI=1
+   find_mpi(){
+      for c in "$@"; do
+         if command -v $c > /dev/null; then echo $c; return 0; fi
+      done
+      return 1
+   }
+   CXX=${MPICXX:-$(find_mpi mpiicpx mpicxx)} || { echo "No MPI C++ compiler wrapper found (mpiicpx, mpicxx), set MPICXX"; exit 1; }
+   CC=${MPICC:-$(find_mpi mpiicx mpicc)} || { echo "No MPI C compiler wrapper found (mpiicx, mpicc), set MPICC"; exit 1; }
+   export CXX CC
+   which mpirun
 else
    if [ -z $CXX ]; then
       export CXX=g++
@@ -40,6 +47,9 @@ else
    if [ "$t" != "-march=native" ]; then
       tname=$(echo $t | sed 's/-m//g' | sed 's/arch=//g' | sed 's/ /_/g')
       exe=${exe}_${tname}
+   fi
+   if [ "${MPI:-0}" = "1" ]; then
+      exe=${exe}_mpi
    fi
    exe=${buildDir}/${exe}
 fi
@@ -98,6 +108,8 @@ if grep "^#define WITH_FMTLIB" Source/config.hpp ; then
    LIBS="$LIBS -lfmt"
 fi
 
+d="$d ${MPIDEF:-}"
+
 OPT="$WARN $d $OPT $t $STDVERSION -fno-exceptions"
 if [ -n "$FORCEDNAME" ]; then
    OPT="$OPT -ffp-contract=off" # to ensure reproductible result in AVX2 (FMA) for OpenBench
@@ -142,7 +154,10 @@ else
       MINIC_BUILD_MODE=force minic_build "$exe" "$CFLAGS" "$LDFLAGS" pgo "$PROF_GEN" || { do_title "Some error"; exit 1; }
       echo "end of first compilation"
       echo "running Minic for profiling : $exe"
-      $exe bench $DEPTH -minOutputLevel 0
+      # MPI singleton init (without mpirun) is not supported by every MPI distribution
+      if [ "${MPI:-0}" = "1" ]; then mpirun -np 1 $exe bench $DEPTH -minOutputLevel 0
+      else $exe bench $DEPTH -minOutputLevel 0
+      fi
       $PROF_MERGE
       echo "starting optimized compilation"
       MINIC_BUILD_MODE=force minic_build "$exe" "$CFLAGS" "$LDFLAGS" pgo "$PROF_USE" || { do_title "Some error"; exit 1; }

@@ -107,7 +107,8 @@ read these environment variables:
 | `EVALFILE=<path>` | Embed this network instead of `Tourney/nn.bin`, and skip the network checksum check. `EVALFILE=none` builds without an embedded network. |
 | `DEBUGMINIC=1` | `-O3 -g -ggdb -fno-omit-frame-pointer`, still with `-DNDEBUG`, so assertions remain off. |
 | `VTUNEMINIC=1` | Release flags plus `-g` (symbols for profilers) instead of stripping. |
-| `CXX`, `CC` | Compilers; default `g++`/`gcc`. The build switches to Intel MPI compilers by itself when `WITH_MPI` is uncommented. |
+| `CXX`, `CC` | Compilers; default `g++`/`gcc`. Ignored by an MPI build. |
+| `MPI=1` | Distributed build: adds `-DWITH_MPI` (also enabled by uncommenting `WITH_MPI` in `config.hpp`), compiles with the MPI wrappers (`MPICXX`/`MPICC` if set, else the first found of `mpiicpx`/`mpicxx` and `mpiicx`/`mpicc`) and names the output `minic_dev_linux_x64_mpi`. The PGO training run goes through `mpirun -np 1`. |
 
 Without `EVALFILE`, `make config` downloads the default network into
 `Tourney/nn.bin` when it is missing or when its MD5 checksum is not the
