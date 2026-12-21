@@ -32,6 +32,10 @@ std::mutex mutexGUI;
 namespace {
 // Protocol and search threads share score history. Readers remain unsynchronized.
 std::mutex gameHistoryMutex;
+
+// Searches that answered the GUI (see receiveMoves). Rank 0 broadcasts its count with each command, so that
+// other ranks process a command sent after a bestmove only once their own search has answered too.
+std::atomic<uint64_t> answeredSearches {0};
 }
 
 void GameInfo::write(std::ostream & os) const{
@@ -187,8 +191,10 @@ void readLine() {
          command = "quit";
       }
       Logging::LogIt(Logging::logInfo) << "Received command : \"" << command << "\"";
-      assert(command.size() < bufSize);
+      assert(command.size() < bufSize - sizeof(uint64_t));
       strcpy(buffer, command.c_str()); // only usefull if WITH_MPI
+      const uint64_t answered = answeredSearches.load();
+      memcpy(buffer + bufSize - sizeof(uint64_t), &answered, sizeof(uint64_t));
    }
    // in a multi-process context, bcast the buffer (and sync the command string)
    if (Distributed::moreThanOneProcess()) {
@@ -196,7 +202,14 @@ void readLine() {
       Distributed::asyncBcast(buffer, bufSize, Distributed::_requestInput, Distributed::_commInput);
       Distributed::waitRequest(Distributed::_requestInput);
       // other ranks
-      if (!Distributed::isMainProcess()) { command = buffer; }
+      if (!Distributed::isMainProcess()) {
+         command = buffer;
+         // a command rank 0 read after its search answered (the next "position" and "go" after a bestmove...) must not
+         // be processed before this rank's search answered too: it would change the position that search plays on
+         uint64_t answered = 0;
+         memcpy(&answered, buffer + bufSize - sizeof(uint64_t), sizeof(uint64_t));
+         while (answeredSearches.load() < answered) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
    }
 }
 
@@ -211,6 +224,8 @@ bool receiveMoves(Move move, Move ponderMove) {
       Distributed::asyncBcast(&move, 1, Distributed::_requestMove, Distributed::_commMove);
       Distributed::waitRequest(Distributed::_requestMove);
    }
+   // rank 0 counts its answer before the GUI can see it, the other ranks once their position is updated (see readLine)
+   if (Distributed::isMainProcess()) ++answeredSearches;
 
    // if possible, get a ponder move
    if (ponderMove != INVALIDMOVE) {
@@ -271,6 +286,7 @@ bool receiveMoves(Move move, Move ponderMove) {
    Distributed::sync(Distributed::_commMove, "after sending move to GUI");
    Logging::LogIt(Logging::logInfo) << "Putting state to none (state was " << static_cast<int>(state) << ")";
    state = st_none;
+   if (!Distributed::isMainProcess()) ++answeredSearches;
 
    return ret;
 }
