@@ -279,11 +279,10 @@ void finalizeEnergyMonitor() {
    if (energyMonitor) {
       energyMonitor->stop();
       const TimeType totalDuration = getTimeDiff(energyMonitor->getStartTime());
-      if (Distributed::isMainProcess()) {
-         Logging::LogIt(Logging::logInfo) << "Total execution time: " << totalDuration << " ms";
-         energyMonitor->reportEnergy(totalDuration, Logging::logInfo);
-         energyMonitor->reportCost(totalDuration, Logging::logInfo);
-      }
+      if (Distributed::isMainProcess()) Logging::LogIt(Logging::logInfo) << "Total execution time: " << totalDuration << " ms";
+      // collective with MPI (a reduction on every rank), only rank 0 prints
+      energyMonitor->reportEnergy(totalDuration, Logging::logInfo);
+      energyMonitor->reportCost(totalDuration, Logging::logInfo);
       EnergyMonitorInitializer::destroy();
    }
 }
