@@ -108,7 +108,8 @@ COMType ct = CT_uci;
 LogIt::~LogIt() {
    {
       std::lock_guard lock(_mutex);
-      if (_level != logGUI) { // those are "comments" and are prefixed with _protocolComment[ct] ("info string" for UCI)
+      // only rank 0 talks to the GUI: the GUI outputs of the other ranks (shown with -minOutputLevel) become comments
+      if (_level != logGUI || !Distributed::isMainProcess()) { // those are "comments" and are prefixed with _protocolComment[ct] ("info string" for UCI)
          const std::string rankStr = Distributed::moreThanOneProcess() ? (std::string("(") + std::to_string(Distributed::rank) + ") ") : "";
          const std::string str = std::string(_protocolComment[ct]) + std::string(_levelNames[_level]) + showDate() + ": " + rankStr + _buffer.str();
          if ( _level >= DynamicConfig::minOutputLevel ) {
