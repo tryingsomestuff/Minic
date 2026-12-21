@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -31,7 +32,8 @@ class Engine:
    def __init__(self, args, protocol):
       cmd = [args.mpirun, *args.mpirun_args.split(), "-np", str(args.np), args.exe, "-" + protocol, *args.engine_args.split()]
       self.timeout = args.timeout
-      self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+      self.err = tempfile.TemporaryFile(mode="w+")
+      self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True, bufsize=1,
                                 start_new_session=True)
       self.lines = queue.Queue()
       self.log = []
@@ -73,6 +75,10 @@ class Engine:
          return True
       except subprocess.TimeoutExpired:
          return False
+
+   def stderr(self):
+      self.err.seek(0)
+      return self.err.read().splitlines()
 
    def kill(self):
       if self.p.poll() is None:
@@ -214,6 +220,7 @@ def main():
          print(f"{status} {name} np={args.np} run={r + 1} ({time.time() - start:.1f}s): {detail}", flush=True)
          if status == "FAIL" and args.log:
             print("\n".join("   | " + l for l in e.log[-30:]))
+            print("\n".join("   ! " + l for l in e.stderr()[-30:]))
    sys.exit(1 if failures else 0)
 
 
