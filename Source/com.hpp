@@ -74,6 +74,10 @@ void stopPonder();
 // Must be called without holding mutexGUI, which the search needs to send that move.
 void waitSearchEnd();
 
+// Under mutexGUI: true while a search has not answered the GUI yet. A search that already answered
+// (state none) may still be finishing its driver, it is waited for so that the next command can start one.
+[[nodiscard]] bool searchInProgress();
+
 [[nodiscard]] bool receiveMoves(const Move bestmove, Move pondermove);
 
 void thinkAsync(const State givenState);

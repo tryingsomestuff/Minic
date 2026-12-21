@@ -316,6 +316,14 @@ void waitSearchEnd() {
    Logging::LogIt(Logging::logInfo) << "End of wait";
 }
 
+bool searchInProgress() {
+   if (!ThreadPool::instance().main().searching()) return false;
+   if (state != st_none) return true;
+   // the move was already sent (receiveMoves is done), the rest of the driver does not need mutexGUI
+   waitSearchEnd();
+   return false;
+}
+
 // this is a non-blocking call (search wise)
 void thinkAsync(const COM::State givenState) {
    std::lock_guard lock(mutex); // cannot stop and start at the same time

@@ -182,3 +182,24 @@ def test_protocol_answer(input, args, pattern):
     print(out)
     assert completed_process.returncode == 0
     assert re.search(pattern, out, re.MULTILINE)
+
+# A GUI answering instantly sends the next "go" while the search that just sent its bestmove is still
+# finishing: that "go" must still be searched, else the engine never answers (stalled connection).
+def test_uci_go_right_after_bestmove():
+    import queue, threading
+    p = subprocess.Popen([EXE, "-uci"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    lines = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(l) for l in p.stdout], daemon=True).start()
+    cmd = "position fen 8/8/4B3/8/8/4N3/5K2/7k w - - 21 67\ngo depth 1\n"
+    try:
+        p.stdin.write("uci\n" + cmd)
+        p.stdin.flush()
+        for _ in range(20000):
+            while True:
+                l = lines.get(timeout=5)
+                assert "already in progress" not in l
+                if l.startswith("bestmove"): break
+            p.stdin.write(cmd)
+            p.stdin.flush()
+    finally:
+        p.kill()

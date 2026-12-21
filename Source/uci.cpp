@@ -136,7 +136,7 @@ void processCommand(const std::string & command) {
       TimeMan::overHead = getTimeDiff(startTimePos);
    }
    else if (uciCommand == "go") {
-      if (ThreadPool::instance().main().searching()) {
+      if (COM::searchInProgress()) {
          Logging::LogIt(Logging::logGUI) << "info string go command received, but search already in progress";
       }
       else {
@@ -244,7 +244,7 @@ void processCommand(const std::string & command) {
       ThreadPool::instance().main().getData().isPondering = false;             // will unlock busy loop
    }
    else if (uciCommand == "ucinewgame") {
-      if (ThreadPool::instance().main().searching()) {
+      if (COM::searchInProgress()) {
          Logging::LogIt(Logging::logGUI) << "info string " << uciCommand << " received but search in progress ...";
       }
       else {

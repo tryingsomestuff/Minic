@@ -246,6 +246,14 @@ with `mutexGUI` released) before deciding to launch a search or an analysis;
 otherwise a `go` right after `exit` would find the old search still running
 and launch nothing.
 
+The search thread sends its move from `receiveMoves()` (which sets
+`COM::state` to `st_none`) before its driver ends and clears `searching()`.
+A GUI answering instantly can therefore send the next UCI `go`, `ucinewgame`
+or `setoption` inside that tail. `COM::searchInProgress()`, called under
+`mutexGUI`, reports a search as running only while it has not answered;
+once answered it waits for the driver to end (safe, the tail no longer needs
+`mutexGUI`), so the command is processed instead of dropped.
+
 Undo/remove uses `replay()`: reconstruct the remaining move sequence from the
 initial position and retain scores only in the retained prefix. `setboard`
 and `new` reset history rather than inventing moves preceding the supplied

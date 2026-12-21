@@ -89,6 +89,16 @@ an opening random move (`RandomPly`) with a reduced `Level`. In XBoard, a
 mated or stalemated side to move must answer the result (`1-0 {White mates}`,
 `1/2-1/2 {Stalemate}`) instead of a move.
 
+### `test_uci_go_right_after_bestmove`
+
+**Engine arguments:** `-uci`
+
+Sends the next `position` and `go depth 1` as soon as each `bestmove` arrives,
+20000 times, like a GUI facing an instant opponent. Every `go` must be
+answered within 5 s and never refused as "already in progress": the search
+that just sent its `bestmove` may still be finishing its driver, and the new
+`go` waits for it instead of being dropped (a stalled connection in a GUI).
+
 ### `spsa_test`
 
 **Engine arguments:** `-spsa`

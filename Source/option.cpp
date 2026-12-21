@@ -211,7 +211,7 @@ void displayOptionsSPSA() {
 
 bool SetValue(const std::string& key, const std::string& val) {
    KeyBase& keyRef = GetKey(key);
-   if (!keyRef.hotPlug && ThreadPool::instance().main().searching()) {
+   if (!keyRef.hotPlug && COM::searchInProgress()) {
       Logging::LogIt(Logging::logError) << "Cannot change " << key << " during a search";
       return false;
    }
