@@ -418,6 +418,18 @@ processes than cores can run on one machine. Some MPI distributions (OpenMPI 5
 here) cannot start a process without `mpirun`: always go through `mpirun`, even
 for one process.
 
+[Tools/mpi/mpibench.py](https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpibench.py)
+measures what processes and threads gain: for each configuration `PxT` (P
+processes of T threads), it searches the `benchBig` positions to a fixed depth
+(after `ucinewgame`) and reports the time to depth, the nodes and the speed
+against the first configuration. Time to depth is the figure that matters;
+speed alone also counts redundant work. SMP and MPI are not deterministic, so
+use `--runs` and an otherwise idle machine:
+
+```sh
+Tools/mpi/mpibench.py --depth 16 --runs 2 1x1 1x2 2x1 1x4 4x1
+```
+
 To see where a hung rank is blocked, build with `DEBUGMINIC=1 MPI=1
 NOPROFILE=1 make` (symbols, no stripping) and run every rank under `gdb`
 through a wrapper given to `mpirun` instead of the executable:
