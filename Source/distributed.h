@@ -63,6 +63,9 @@ extern MPI_Win _winStopFromR0;
 
 void init();
 void lateInit();
+// rank 0 publishes whether its search is stopped, the other ranks pull it (one-sided, see _winStopFromR0)
+void setStopFromR0(bool stop);
+[[nodiscard]] bool stopFromR0();
 void finalize();
 [[noreturn]] void abortAll(int code); // fatal error: kill every rank (MPI_Abort), not collective unlike finalize()
 bool isMainProcess();
@@ -225,6 +228,8 @@ FORCE_FINLINE void checkError(int, const std::string& = "") {}
 
 FORCE_FINLINE void init() {}
 FORCE_FINLINE void lateInit() {}
+FORCE_FINLINE void setStopFromR0(bool) {}
+[[nodiscard]] FORCE_FINLINE bool stopFromR0() { return false; }
 FORCE_FINLINE void finalize() {}
 [[noreturn]] FORCE_FINLINE void abortAll(int code) { std::_Exit(code); }
 

@@ -396,9 +396,7 @@ void Searcher::searchDriver(bool postMove) {
 
                // sync (pull) stopflag in other process
                if (!Distributed::isMainProcess()) {
-                  bool masterStopFlag;
-                  Distributed::get(&masterStopFlag, 1, Distributed::_winStopFromR0, 0);
-                  ThreadPool::instance().main().stopFlag = masterStopFlag;
+                  ThreadPool::instance().main().stopFlag = Distributed::stopFromR0();
                }
             }
          }

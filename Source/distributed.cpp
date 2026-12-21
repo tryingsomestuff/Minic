@@ -6,6 +6,7 @@
 
 #ifdef WITH_MPI
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -43,6 +44,9 @@ MPI_Request _requestMove       = MPI_REQUEST_NULL;
 //MPI_Request _requestStopFromR0 = MPI_REQUEST_NULL;
 
 MPI_Win _winStopFromR0;
+// exposed by _winStopFromR0 for the whole run (searchers are recreated when Threads changes)
+std::atomic<bool> _stopFromR0 {false};
+static_assert(std::atomic<bool>::is_always_lock_free && sizeof(std::atomic<bool>) == sizeof(bool));
 
 array1d<Counter, Stats::sid_maxid> _countersBufSend;
 array1d<Counter, Stats::sid_maxid> _countersBufRecv[2];
@@ -113,9 +117,19 @@ void init() {
 
 void lateInit() {
    if (moreThanOneProcess()) {
-      checkError(MPI_Win_create(&ThreadPool::instance().main().stopFlag, sizeof(bool), sizeof(bool), MPI_INFO_NULL, _commStopFromR0, &_winStopFromR0), "MPI_Win_create");
+      checkError(MPI_Win_create(&_stopFromR0, sizeof(bool), sizeof(bool), MPI_INFO_NULL, _commStopFromR0, &_winStopFromR0), "MPI_Win_create");
       checkError(MPI_Win_fence(0, _winStopFromR0), "MPI_Win_fence in lateInit");
    }
+}
+
+void setStopFromR0(bool stop) {
+   if (isMainProcess()) _stopFromR0.store(stop);
+}
+
+bool stopFromR0() {
+   bool stop = false;
+   get(&stop, 1, _winStopFromR0, 0);
+   return stop;
 }
 
 void finalize() {

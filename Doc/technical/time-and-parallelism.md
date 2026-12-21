@@ -727,8 +727,13 @@ The design extends Lazy SMP across processes:
 - Rank zero reads commands and broadcasts each input line and the played move;
   other ranks silence their output.
 - Secondary processes search with `MAX_DEPTH` and `INFINITETIME`: they never
-  decide to stop by themselves, but pull rank zero's main-worker `stopFlag`
-  through a one-sided MPI window, in `timeCheck()` and after each depth.
+  decide to stop by themselves, but pull rank zero's stop state through a
+  one-sided MPI window, in `timeCheck()` and after each depth
+  (`Distributed::stopFromR0()`). The window exposes a flag owned by
+  `Distributed` for the whole run, not a searcher (searchers are recreated
+  when `Threads` changes): rank zero sets it in `ThreadPool::stop()`, which
+  also runs at the end of each of its searches, and clears it in
+  `ThreadPool::startSearch()`, before the start barrier of the next search.
 - TT entries written by a main worker (`TT::setEntry()` passes
   `isMainThread()` as its `distribute` argument) with depth greater than 3
   are copied (if a `try_lock` succeeds)

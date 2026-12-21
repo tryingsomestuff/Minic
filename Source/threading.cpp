@@ -76,6 +76,7 @@ void ThreadPool::startSearch(const ThreadData& data) {
    Logging::LogIt(Logging::logInfo) << "state set to " << static_cast<int>(COM::state);
    Logging::LogIt(Logging::logInfo) << "Locking other threads";
    Searcher::startLock.store(true);
+   Distributed::setStopFromR0(false); // before the start barrier of the search, so other ranks cannot read the previous stop
    distributeData(data);
    Logging::LogIt(Logging::logInfo) << "Calling main thread startThread";
    main().startThread(); // non blocking call
@@ -102,6 +103,7 @@ void ThreadPool::clearSearch() const {
 void ThreadPool::stop() const {
    Logging::LogIt(Logging::logInfo) << "Setting stopflag to true on every threads";
    for (const auto& s : *this) (*s).stopFlag = true;
+   Distributed::setStopFromR0(true);
 }
 
 void ThreadPool::displayStats() const {
