@@ -467,7 +467,9 @@ pvsout:
             // Each thread casts depth-weighted votes for its best move.
             // The move with the most votes wins; among its supporters, the deepest thread provides the PV.
             std::map<MiniMove, int> voteCount;
+            // each worker publishes its result under its own _mutexPV (see the iterative deepening loop)
             for (const auto& s : ThreadPool::instance()) {
+               std::unique_lock lock(s->_mutexPV);
                const auto& d = s->getData();
                if (!d.pv.empty()) {
                   const int w = static_cast<int>(d.depth);
@@ -483,7 +485,7 @@ pvsout:
             DepthType bestDepth    = 0;
             size_t    bestThreadId = 0;
             for (const auto& s : ThreadPool::instance()) {
-               std::unique_lock lock(_mutexPV);
+               std::unique_lock lock(s->_mutexPV);
                const auto& d = s->getData();
                if (!d.pv.empty() && Move2MiniMove(d.pv[0]) == winMove && d.depth > bestDepth) {
                   bestThreadId = s->id();
@@ -492,7 +494,11 @@ pvsout:
                }
             }
             // update data with best thread
-            _data      = ThreadPool::instance()[bestThreadId]->getData();
+            {
+               Searcher& best = *ThreadPool::instance()[bestThreadId];
+               std::unique_lock lock(best._mutexPV);
+               _data = best.getData();
+            }
             _data.best = _data.pv[0];
          }
       }

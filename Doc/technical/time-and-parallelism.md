@@ -687,8 +687,9 @@ before the helper stop/wait, while helpers may still be updating their data.
 Worker wake/wait uses a per-worker mutex and condition variable; helper release
 uses the atomic start lock. GUI command operations use COM mutexes. Each
 worker owns a `_mutexPV` that it takes while publishing its best line; the
-second voting loop takes only the main worker's `_mutexPV` (the first loop takes
-none), so it does not exclude concurrent helper updates. The `stopFlag` members are ordinary booleans, and the TT is shared
+vote takes the `_mutexPV` of each worker it reads (both loops and the final
+copy of the chosen worker's data), so it never reads a line being published.
+The `stopFlag` members are ordinary booleans, and the TT is shared
 without locks or atomic entry storage; its XOR validation rejects torn entries
 but is not formal synchronization. The game-history mutex protects modifying
 methods and the score getter/setter, not all readers. These facts do not
