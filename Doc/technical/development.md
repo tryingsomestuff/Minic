@@ -143,7 +143,8 @@ NOPROFILE=1 make dist
 pytest -q -s Test/test.py
 ```
 
-`make dist` itself depends on the build and copies the default-named executable.
+`make dist` itself depends on the build and copies the default-named executable
+(`minic_dev_linux_x64_mpi` with `MPI=1`).
 Without `NOPROFILE=1` it is a PGO build, so `NOPROFILE=1 make` followed by
 `make dist` builds twice; use `NOPROFILE=1 make dist` directly.
 Do not assume it installs an `EXE` experiment under the pytest name.

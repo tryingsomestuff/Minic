@@ -49,9 +49,12 @@ build: config fathom
 android: config fathom
 	@$(ROOT_DIR)/Tools/build/buildAndroid.sh
 
+# MPI=1 builds and copies the distributed engine (minic_dev_linux_x64_mpi)
+DIST_EXE := minic_dev_linux_x64$(if $(filter 1,$(MPI)),_mpi)
+
 dist: build
 	@mkdir -p Tourney
-	@cp Dist/Minic3/minic_dev_linux_x64 Tourney/
+	@cp Dist/Minic3/$(DIST_EXE) Tourney/
 
 # objects of every build configuration (see minic_build in Tools/build/common)
 clean:
