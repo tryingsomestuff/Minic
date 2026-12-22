@@ -91,9 +91,13 @@ def main():
    parser.add_argument("--hash", type=int, default=64, help="Hash (MB) of each process")
    parser.add_argument("--timeout", type=float, default=600.0, help="seconds allowed for one search")
    parser.add_argument("--mpirun", default="mpirun")
+   parser.add_argument("--tcp", action="store_true",
+                       help="OpenMPI: TCP on loopback instead of shared memory, closer to several nodes")
    parser.add_argument("--mpirun-args", default="--oversubscribe" if shutil.which("ompi_info") else "")
    parser.add_argument("--engine-args", default="")
    args = parser.parse_args()
+   if args.tcp:
+      args.mpirun_args += " --mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo"
 
    if not os.path.exists(args.exe):
       sys.exit(f"{args.exe} not found, build it with MPI=1 make")

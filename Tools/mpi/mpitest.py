@@ -200,6 +200,8 @@ def main():
    parser.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for an answer or an exit")
    parser.add_argument("--startup-timeout", type=float, default=60.0, help="seconds to wait for the first answer (MPI start)")
    parser.add_argument("--mpirun", default="mpirun")
+   parser.add_argument("--tcp", action="store_true",
+                       help="OpenMPI: TCP on loopback instead of shared memory, closer to several nodes")
    parser.add_argument("--mpirun-args", default="--oversubscribe" if shutil.which("ompi_info") else "",
                        help="extra mpirun arguments (default --oversubscribe with OpenMPI)")
    parser.add_argument("--engine-args", default="", help="extra engine arguments, for example '-minOutputLevel 0'")
@@ -207,6 +209,8 @@ def main():
    parser.add_argument("--log-lines", type=int, default=30, help="lines of output and error printed by --log")
    parser.add_argument("--dump", help="append the whole output of every run to this file")
    args = parser.parse_args()
+   if args.tcp:
+      args.mpirun_args += " --mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo"
 
    if not os.path.exists(args.exe):
       sys.exit(f"{args.exe} not found, build it with MPI=1 make")

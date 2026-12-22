@@ -430,6 +430,12 @@ use `--runs` and an otherwise idle machine:
 Tools/mpi/mpibench.py --depth 16 --runs 2 1x1 1x2 2x1 1x4 4x1
 ```
 
+On one machine MPI goes through shared memory, much faster than a network:
+anything that sends more or more often looks cheaper than across machines.
+`--tcp` (both scripts, OpenMPI) forces TCP on the loopback interface
+(`--mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo`), closer to
+several machines; check MPI changes with and without it.
+
 To see where a hung rank is blocked, build with `DEBUGMINIC=1 MPI=1
 NOPROFILE=1 make` (symbols, no stripping) and run every rank under `gdb`
 through a wrapper given to `mpirun` instead of the executable:
