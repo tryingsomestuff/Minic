@@ -436,6 +436,13 @@ anything that sends more or more often looks cheaper than across machines.
 (`--mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo`), closer to
 several machines; check MPI changes with and without it.
 
+Strength needs matched games: `Tools/test/run_tournament_mpi PxT PxT ...`
+(for example `1x1 1x2 2x1 4x1`) plays them with `cutechess-cli`, each
+configuration started through `mpirun` with the same MPI build. `TC`, `ROUNDS`,
+`CONCURRENCY` (keep it times the largest `P x T` within the core count), `SEEDS`
+(gauntlet), `TCP=1` and `OPENINGS` change the defaults; the log goes to
+`tournament_mpi.log` in the current directory.
+
 To see where a hung rank is blocked, build with `DEBUGMINIC=1 MPI=1
 NOPROFILE=1 make` (symbols, no stripping) and run every rank under `gdb`
 through a wrapper given to `mpirun` instead of the executable:

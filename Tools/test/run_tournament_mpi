@@ -1,0 +1,49 @@
+#!/bin/bash
+
+# MPI processes against threads: one engine per configuration "PxT" (P MPI processes of T threads each),
+# all started through mpirun with the same MPI build.
+# Usage: run_tournament_mpi PxT PxT [PxT ...]
+#    ex: run_tournament_mpi 1x1 1x2 1x4 2x1 4x1
+#
+# Environment (optional):
+#   EXE          MPI engine (default Dist/Minic3/minic_dev_linux_x64_mpi, build it with MPI=1 make)
+#   TC           time control (default 10+0.1)
+#   ROUNDS       rounds (default 100; with -games 2 -repeat, two games per pair and round)
+#   CONCURRENCY  games at the same time (default 2): keep CONCURRENCY x max(P x T) <= cores
+#   SEEDS        gauntlet: the first SEEDS configurations play all the others (default: round robin)
+#   TCP=1        TCP on the loopback interface instead of shared memory (closer to several machines)
+#   OPENINGS     opening book (default Book_and_Test/OpeningBook/Hert500.pgn)
+
+dir=$(readlink -f $(dirname $0)/../../)
+
+CUTECHESS=cutechess-cli
+
+EXE=${EXE:-$dir/Dist/Minic3/minic_dev_linux_x64_mpi}
+TC=${TC:-10+0.1}
+ROUNDS=${ROUNDS:-100}
+CONCURRENCY=${CONCURRENCY:-2}
+OPENINGS=${OPENINGS:-$dir/Book_and_Test/OpeningBook/Hert500.pgn}
+
+[ $# -ge 2 ] || { echo "usage: $0 PxT PxT [PxT ...]   (ex: 1x1 1x2 2x1 4x1)"; exit 1; }
+[ -x "$EXE" ] || { echo "$EXE not found, build it with MPI=1 make"; exit 1; }
+
+mpiargs="arg=--oversubscribe"
+if [ "${TCP:-0}" = "1" ]; then
+   mpiargs="$mpiargs arg=--mca arg=pml arg=ob1 arg=--mca arg=btl arg=self,tcp arg=--mca arg=btl_tcp_if_include arg=lo"
+fi
+
+engines=""
+for config in "$@"; do
+   procs=${config%x*}
+   threads=${config#*x}
+   engines="$engines -engine name=${procs}p${threads}t cmd=mpirun $mpiargs arg=-np arg=$procs arg=$EXE arg=-uci proto=uci option.Threads=$threads"
+done
+
+tournament=""
+if [ -n "${SEEDS:-}" ]; then
+   tournament="-tournament gauntlet -seeds $SEEDS"
+fi
+
+echo $engines
+
+$CUTECHESS $tournament $engines -each tc=$TC timemargin=200 -rounds $ROUNDS -games 2 -repeat -pgnout pgn_mpi_$(date +"%Y_%m_%d"_%H%M%S).out -ratinginterval 10 -openings file=$OPENINGS format=pgn order=random plies=24 -recover -concurrency $CONCURRENCY > tournament_mpi.log 2>&1 &
