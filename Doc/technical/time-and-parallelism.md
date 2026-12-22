@@ -777,6 +777,24 @@ The design extends Lazy SMP across processes:
   (a reduction), then wait and catch up. The energy reports
   (`energyMonitor.cpp`) are reductions too and run on every rank, also at exit.
 
+Network traffic is dominated by the TT exchange. An entry is sent as an
+`EntryHash` of 24 bytes (64-bit key, 12-byte `TT::Entry`, padding), and every
+exchange is an all-gather, so each process receives the entries of all the
+others. Measured on the loopback interface (`--tcp`, see
+[Testing and debugging the MPI build](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/development.md#testing-and-debugging-the-mpi-build)),
+during a 10 s search with the default settings (`distributedTTMinDepth` 0,
+`distributedTTBufSize` 256): 8.3 MB/s in total with 2 processes, 43 MB/s with 4,
+against a few kB/s while idle. Each process produces about 4 MB/s of entries
+and receives about (N - 1) times that, so with one process per machine each
+machine receives about 4 MB/s with 2 machines, 11 MB/s with 4, and would
+receive about 28 MB/s with 8 and 60 MB/s with 16 (extrapolated). A gigabit
+link (about 110 MB/s) is then saturated around 25 to 30 machines, and storing
+the received entries costs CPU in the same proportion. Raising
+`distributedTTMinDepth` cuts the volume strongly for a small loss of time to
+depth on one machine (with TCP and 4 processes: 1.46 times one process at 0,
+1.40 at 1, 1.33 at 3); on a slower network or with many machines a higher value
+may pay. These figures were measured on one machine, not on a real network.
+
 With more than one process, the engine name reported to UCI and XBoard (base
 version, commit and an optional `-dirty` marker) gets a `_<N>proc` suffix.
 

@@ -722,6 +722,10 @@ off, every `Distributed::` function is a stub, so the rest of the code needs no
 - Tested with OpenMPI 5 on one machine (2 to 4 processes) by
   [Tools/mpi/mpitest.py](https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py)
   and the `mpi` CI job; not on several machines.
+- The TT exchange is an all-gather: each machine receives about (N - 1) x 4 MB/s
+  with the default settings (measured 8.3 MB/s in total with 2 processes and
+  43 MB/s with 4 on one machine); see
+  [optional distributed search](https://github.com/tryingsomestuff/Minic/blob/master/Doc/technical/time-and-parallelism.md#optional-distributed-search).
 - Measured on one machine (10+0.1 s, 1 thread per process): 2 processes beat 1
   by about 26 Elo (+/- 25, 200 games), but one process with `Threads = 2` beats
   2 processes by about 110 Elo (+/- 49, 65 games). On a single machine, use
