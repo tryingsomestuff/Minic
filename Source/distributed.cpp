@@ -43,8 +43,10 @@ MPI_Request _requestInput      = MPI_REQUEST_NULL;
 MPI_Request _requestMove       = MPI_REQUEST_NULL;
 
 MPI_Win _winStopFromR0;
-// exposed by _winStopFromR0 for the whole run (searchers are recreated when Threads changes)
+// exposed by _winStopFromR0 for the whole run (searchers are recreated when Threads changes): rank 0 writes its stop
+// into the flag of every other rank
 std::atomic<bool> _stopFromR0 {false};
+std::mutex        _stopPushMutex;
 static_assert(std::atomic<bool>::is_always_lock_free && sizeof(std::atomic<bool>) == sizeof(bool));
 
 array1d<Counter, Stats::sid_maxid> _countersBufSend;
@@ -132,14 +134,24 @@ void lateInit() {
 }
 
 void setStopFromR0(bool stop) {
-   if (isMainProcess()) _stopFromR0.store(stop);
+   if (!moreThanOneProcess()) return;
+   // each rank clears its own flag before the start barrier of a search
+   if (!stop) {
+      _stopFromR0.store(false);
+      return;
+   }
+   // rank 0 writes the stop into every other rank once, so that they never poll a remote flag during the search
+   if (!isMainProcess() || _stopFromR0.exchange(true)) return;
+   std::lock_guard lock(_stopPushMutex); // can be called from the protocol and the search threads
+   const bool value = true;
+   for (int r = 1; r < worldSize; ++r) {
+      checkError(MPI_Win_lock(MPI_LOCK_EXCLUSIVE, r, 0, _winStopFromR0), "MPI_Win_lock in setStopFromR0");
+      checkError(MPI_Put(&value, 1, TraitMpiType<bool>::type, r, MPI_Aint(0), 1, TraitMpiType<bool>::type, _winStopFromR0), "MPI_Put in setStopFromR0");
+      checkError(MPI_Win_unlock(r, _winStopFromR0), "MPI_Win_unlock in setStopFromR0");
+   }
 }
 
-bool stopFromR0() {
-   bool stop = false;
-   get(&stop, 1, _winStopFromR0, 0);
-   return stop;
-}
+bool stopFromR0() { return _stopFromR0.load(); }
 
 void finalize() {
    checkError(MPI_Comm_free(&_commTT), "MPI_Comm_free _commTT");

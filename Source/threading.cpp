@@ -76,7 +76,7 @@ void ThreadPool::startSearch(const ThreadData& data) {
    Logging::LogIt(Logging::logInfo) << "state set to " << static_cast<int>(COM::state);
    Logging::LogIt(Logging::logInfo) << "Locking other threads";
    Searcher::startLock.store(true);
-   Distributed::setStopFromR0(false); // before the start barrier of the search, so other ranks cannot read the previous stop
+   Distributed::setStopFromR0(false); // every rank, before the start barrier: the previous stop of rank 0 has landed
    distributeData(data);
    Logging::LogIt(Logging::logInfo) << "Calling main thread startThread";
    main().startThread(); // non blocking call

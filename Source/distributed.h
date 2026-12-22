@@ -62,7 +62,8 @@ extern MPI_Win _winStopFromR0;
 
 void init();
 void lateInit();
-// rank 0 publishes whether its search is stopped, the other ranks pull it (one-sided, see _winStopFromR0)
+// rank 0 writes its stop into the other ranks (one-sided, see _winStopFromR0), which read it locally;
+// every rank clears its own flag when a search starts
 void setStopFromR0(bool stop);
 [[nodiscard]] bool stopFromR0();
 void finalize();
@@ -102,18 +103,6 @@ template<typename T> FORCE_FINLINE void allReduceMax(T* local, T* global, int n,
 template<typename T> FORCE_FINLINE void asyncAllReduceSum(T* local, T* global, int n, MPI_Request& req, MPI_Comm& com) {
    if (!moreThanOneProcess()) return;
    checkError(MPI_Iallreduce(local, global, n, TraitMpiType<T>::type, MPI_SUM, com, &req));
-}
-
-template<typename T> FORCE_FINLINE void get(T* ptr, int n, MPI_Win& window, int source) {
-   if (!moreThanOneProcess()) return;
-   //Logging::LogIt(Logging::logInfo) << "Window get... ";
-   checkError(MPI_Win_lock(MPI_LOCK_SHARED, source, 0, window));
-   checkError(MPI_Get(ptr, n, TraitMpiType<T>::type, source, MPI_Aint(0), n, TraitMpiType<T>::type, window));
-   // Flush to ensure RMA operation completes before unlock
-   // This guarantees data consistency across different MPI implementations
-   checkError(MPI_Win_flush(source, window));
-   checkError(MPI_Win_unlock(source, window));
-   //Logging::LogIt(Logging::logInfo) << "... ok";
 }
 
 template<typename T> FORCE_FINLINE void asyncAllGather(T* inptr, T* outptr, int n, MPI_Request& req, MPI_Comm& com) {
@@ -172,8 +161,6 @@ FORCE_FINLINE void finalize() {}
 FORCE_FINLINE void sync(DummyType &, const std::string &) {}
 
 template<typename T> FORCE_FINLINE void asyncBcast(T *, int, DummyType &, DummyType &) {}
-
-template<typename T> FORCE_FINLINE void get(T *, int, DummyType &, int) {}
 
 FORCE_FINLINE void waitRequest(DummyType &) {}
 

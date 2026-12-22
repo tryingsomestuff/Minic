@@ -741,13 +741,17 @@ The design extends Lazy SMP across processes:
   right after a `bestmove` cannot change the position a slower rank is still
   playing on.
 - Secondary processes search with `MAX_DEPTH` and `INFINITETIME`: they never
-  decide to stop by themselves, but pull rank zero's stop state through a
-  one-sided MPI window, in `timeCheck()` and after each depth
-  (`Distributed::stopFromR0()`). The window exposes a flag owned by
-  `Distributed` for the whole run, not a searcher (searchers are recreated
-  when `Threads` changes): rank zero sets it in `ThreadPool::stop()`, which
-  also runs at the end of each of its searches, and clears it in
-  `ThreadPool::startSearch()`, before the start barrier of the next search.
+  decide to stop by themselves. Each process exposes a stop flag in a
+  one-sided MPI window, owned by `Distributed` for the whole run (searchers are
+  recreated when `Threads` changes). Rank zero writes `true` into the flag of
+  every other process once (`MPI_Put`), from `ThreadPool::stop()`, which also
+  runs at the end of each of its searches; the others only read their own flag
+  (`Distributed::stopFromR0()`) in `timeCheck()` and after each depth, without
+  communication. Every process clears its flag in
+  `ThreadPool::startSearch()`, before the start barrier of the next search, by
+  which time the previous stop has landed. Pulling rank zero's flag remotely
+  instead cost about 20 % of speed with 4 processes on one machine
+  (`Tools/mpi/mpibench.py`, depth 16: 2.9 to 3.6 times one process).
 - TT entries written by a main worker (`TT::setEntry()` passes
   `isMainThread()` as its `distribute` argument) with depth greater than 3
   are copied (if a `try_lock` succeeds)
