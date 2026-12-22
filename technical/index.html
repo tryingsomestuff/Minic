@@ -557,7 +557,7 @@ complete inventory, including search and evaluation switches, is in
 <tr>
 <td><code>WITH_MPI</code></td>
 <td>Multi-process ("distributed") search sharing TT entries and statistics.</td>
-<td><code>build.sh</code> detects the uncommented line and switches to <code>mpiicpx</code>/<code>mpiicx</code>.</td>
+<td><code>MPI=1 make</code> (or uncommenting the line); <code>build.sh</code> then compiles with the MPI wrappers into <code>minic_dev_linux_x64_mpi</code>.</td>
 </tr>
 <tr>
 <td><code>WITH_FMTLIB</code></td>
@@ -6213,7 +6213,8 @@ cap prevents it from exceeding the requested time).</p>
 <h3 id="chapter-time-and-parallelism-forced-moves">Forced moves</h3>
 <p>When only one legal move exists, searching deeply is pointless. The driver
 detects this with a one-ply root search, performed only by the main worker of
-a single-process, single-PV, finite-clock search (<code>isFiniteTimeSearch</code>: no node
+rank zero (the only process deciding when an MPI search stops), in a
+single-PV, finite-clock search (<code>isFiniteTimeSearch</code>: no node
 or skill depth limit, <code>currentMoveMs &lt; INFINITETIME</code>, a known remaining clock
 (<code>isDynamic</code>), not pondering/analysing) with <code>currentMoveMs &gt; 100</code>:</p>
 <pre><code class="language-cpp">_data.score = pvs&lt;true&gt;(matedScore(0), matingScore(0), p, 1, 0, _data.pv, _data.seldepth, 0, isInCheck, false); // depth 1 search to get real valid moves
@@ -6458,21 +6459,28 @@ worker releases it when it begins depth 2 (or at the end of the search if it
 finishes earlier), so helpers do not compete with the cheap first iteration.
 <code>startThread()</code> also clears each worker's <code>stopFlag</code>.</p>
 <h3 id="chapter-time-and-parallelism-depth-skipping">Depth skipping</h3>
-<p>A helper with index <code>i = (id - 1) % 20</code> skips depth <code>d</code> when
+<p>A worker with index <code>i = (rank * Threads + id - 1) % 20</code> skips depth <code>d</code> when
 <code>((d + skipPhase[i]) / skipSize[i]) % 2</code> is odd, a scheme taken from
-Stockfish:</p>
+Stockfish. <code>rank</code> is the MPI process (0 without MPI), so the index runs on
+across processes:</p>
 <pre><code class="language-cpp">constexpr array1d&lt;int,threadSkipSize&gt; skipSize  = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
 constexpr array1d&lt;int,threadSkipSize&gt; skipPhase = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
 ...
-const auto i = (id() - 1) % threadSkipSize;
-if (((depth + skipPhase[i]) / skipSize[i]) % 2){
-   ...
-   continue; // next depth
+if (!subSearch &amp;&amp; (Distributed::rank &gt; 0 || !isMainThread())) {
+   const auto i = (static_cast&lt;size_t&gt;(Distributed::rank) * ThreadPool::instance().size() + id() - 1) % threadSkipSize;
+   if (((depth + skipPhase[i]) / skipSize[i]) % 2){
+      ...
+      continue; // next depth
+   }
 }
 </code></pre>
 <p>For example, helper 1 searches depths 2, 4, 6, ...; helper 2 searches 1, 3,
 5, ...; helper 3 searches 1, 4, 5, 8, 9, ...; helper 4 searches 3, 4, 7, 8, ...
-The main worker never skips. Helpers are thus spread over different depths,
+Only the main worker of rank 0 never skips: the main worker of another MPI
+process skips like a helper, otherwise every process would search the same
+depths (measured with <code>Tools/mpi/mpibench.py</code>, 50 positions at depth 16, 4
+runs: 4 processes reached the depth 1.03 times faster than one thread in
+geometric mean before, 1.26 times after). Helpers are thus spread over different depths,
 which diversifies the trees and makes some helpers reach deeper iterations
 earlier. The skip sits inside the MultiPV loop, so with several PVs every line
 of a skipped depth is skipped.</p>
@@ -6540,31 +6548,76 @@ for the full inventory.</p>
 machines, that cooperate through the Message Passing Interface (MPI) library.
 <code>WITH_MPI</code> is commented out in <code>config.hpp</code>, so it is disabled by default;
 <code>distributed.h</code> then provides mostly empty inline stubs, a world size of 1 and
-<code>isMainProcess() == true</code>. Enabling it requires uncommenting <code>WITH_MPI</code>;
-<code>Tools/build/build.sh</code> detects the define and switches to the <code>mpiicpx</code>/<code>mpiicx</code>
-compiler wrappers, and the engine is started through <code>mpirun</code>.
+<code>isMainProcess() == true</code>. Enabling it requires <code>MPI=1 make</code> (or uncommenting
+<code>WITH_MPI</code>); <code>Tools/build/build.sh</code> then adds the define, compiles with the MPI
+compiler wrappers (<code>MPICXX</code>/<code>MPICC</code>, else <code>mpiicpx</code>/<code>mpicxx</code>) into
+<code>minic_dev_linux_x64_mpi</code>, and the engine is started through <code>mpirun</code>.
 <code>MPI_Init_thread</code> must provide <code>MPI_THREAD_MULTIPLE</code>, otherwise the engine
 stops with a fatal error.</p>
 <p>The design extends Lazy SMP across processes:</p>
 <ul>
-<li>Rank zero reads commands and broadcasts each input line and the played move;
-  other ranks silence their output.</li>
+<li>Rank zero reads commands and broadcasts each input line (its length first)
+  and the played and ponder moves; other ranks silence their output (with
+  <code>-minOutputLevel</code> their GUI output is printed as comments).</li>
+<li>Each command goes with the number of searches rank zero had answered when
+  it read it (<code>answeredSearches</code> in <code>com.cpp</code>). Another rank processes the
+  command only once its own search has answered as many, so a <code>position</code> sent
+  right after a <code>bestmove</code> cannot change the position a slower rank is still
+  playing on.</li>
 <li>Secondary processes search with <code>MAX_DEPTH</code> and <code>INFINITETIME</code>: they never
-  decide to stop by themselves, but pull rank zero's main-worker <code>stopFlag</code>
-  through a one-sided MPI window, in <code>timeCheck()</code> and after each depth.</li>
+  decide to stop by themselves. Each process exposes a stop flag in a
+  one-sided MPI window, owned by <code>Distributed</code> for the whole run (searchers are
+  recreated when <code>Threads</code> changes). Rank zero writes <code>true</code> into the flag of
+  every other process once (<code>MPI_Put</code>), from <code>ThreadPool::stop()</code>, which also
+  runs at the end of each of its searches; the others only read their own flag
+  (<code>Distributed::stopFromR0()</code>) in <code>timeCheck()</code> and after each depth, without
+  communication. Every process clears its flag in
+  <code>ThreadPool::startSearch()</code>, before the start barrier of the next search, by
+  which time the previous stop has landed. Pulling rank zero's flag remotely
+  instead cost about 20 % of speed with 4 processes on one machine
+  (<code>Tools/mpi/mpibench.py</code>, depth 16: 2.9 to 3.6 times one process).</li>
 <li>TT entries written by a main worker (<code>TT::setEntry()</code> passes
-  <code>isMainThread()</code> as its <code>distribute</code> argument) with depth greater than 3
-  are copied (if a <code>try_lock</code> succeeds)
-  into a send buffer of <code>distributedTTBufSize</code> entries (default 16; exposed
-  as an option, range 4 to 8192, only in <code>WITH_SEARCH_TUNING</code> builds). When the buffer is full and the previous nonblocking
-  all-gather has completed, received entries are written into the local TT
-  (always replacing) and the buffer is sent; otherwise the buffer is
-  overwritten and those entries are lost (overruns are counted and logged).
-  <code>syncTT()</code> completes outstanding exchanges at the end of each search.</li>
+  <code>isMainThread()</code> as its <code>distribute</code> argument) deeper than
+  <code>distributedTTMinDepth</code> (default 0: every main search entry, no qsearch or
+  eval-only entry) are copied (if a <code>try_lock</code> succeeds) into a send buffer of
+  <code>distributedTTBufSize</code> entries (default 256). These and
+  <code>distributedTTFlushMs</code> are exposed as options only in <code>WITH_SEARCH_TUNING</code>
+  builds. <code>Distributed::progressTT()</code>, called when the buffer is full and from
+  <code>timeCheck()</code> (<code>pollTT()</code>), completes the all-gather in flight, stores the
+  received entries at once (<code>TT::setSharedEntry()</code>: like a local store, except
+  that a deeper local entry of the same position is kept), and sends the
+  buffer when it is full, or not empty and <code>distributedTTFlushMs</code> (default 5)
+  elapsed; unused slots are sent empty. While the previous all-gather is still
+  in flight, a full buffer keeps the deeper of each new entry and the entry at
+  a rotating cursor; the other one is lost. <code>syncTT()</code> completes outstanding
+  exchanges at the end of each search and logs per rank the entries offered,
+  sent, dropped, received and stored (with <code>-minOutputLevel 0</code>).</li>
 <li>Node counters are summed with nonblocking all-reductions polled from
   <code>timeCheck()</code>.</li>
-<li>Dedicated communicators separate input, TT, statistics, moves and stopping.</li>
+<li>Dedicated communicators separate input, TT, statistics, moves and stopping.
+  On each communicator, every rank posts the same collectives in the same
+  order. Ranks post a varying number of asynchronous exchanges during a search
+  (TT, statistics), so <code>syncTT()</code> and <code>syncStat()</code> first agree on their count
+  (a reduction), then wait and catch up. The energy reports
+  (<code>energyMonitor.cpp</code>) are reductions too and run on every rank, also at exit.</li>
 </ul>
+<p>Network traffic is dominated by the TT exchange. An entry is sent as an
+<code>EntryHash</code> of 24 bytes (64-bit key, 12-byte <code>TT::Entry</code>, padding), and every
+exchange is an all-gather, so each process receives the entries of all the
+others. Measured on the loopback interface (<code>--tcp</code>, see
+<a href="#chapter-development-testing-and-debugging-the-mpi-build">Testing and debugging the MPI build</a>),
+during a 10 s search with the default settings (<code>distributedTTMinDepth</code> 0,
+<code>distributedTTBufSize</code> 256): 8.3 MB/s in total with 2 processes, 43 MB/s with 4,
+against a few kB/s while idle. Each process produces about 4 MB/s of entries
+and receives about (N - 1) times that, so with one process per machine each
+machine receives about 4 MB/s with 2 machines, 11 MB/s with 4, and would
+receive about 28 MB/s with 8 and 60 MB/s with 16 (extrapolated). A gigabit
+link (about 110 MB/s) is then saturated around 25 to 30 machines, and storing
+the received entries costs CPU in the same proportion. Raising
+<code>distributedTTMinDepth</code> cuts the volume strongly for a small loss of time to
+depth on one machine (with TCP and 4 processes: 1.46 times one process at 0,
+1.40 at 1, 1.33 at 3); on a slower network or with many machines a higher value
+may pay. These figures were measured on one machine, not on a real network.</p>
 <p>With more than one process, the engine name reported to UCI and XBoard (base
 version, commit and an optional <code>-dirty</code> marker) gets a <code>_&lt;N&gt;proc</code> suffix.</p>
 <h2 id="chapter-time-and-parallelism-worked-sudden-death-allocation">Worked sudden-death allocation</h2>
@@ -7609,19 +7662,38 @@ over 8 plies.</p>
 processes (possibly on several machines) run Lazy SMP independently and
 exchange TT entries asynchronously. Only rank 0 reads input, which is
 broadcast to the others. Stop flags and statistics are synchronised as well.</p>
-<p><strong>Gate and enable.</strong> Uncomment <code>WITH_MPI</code>. <code>Tools/build/build.sh</code> detects the
-uncommented define (<code>grep "^#define WITH_MPI"</code>) and switches to the Intel MPI
-compiler wrappers <code>mpiicpx</code>/<code>mpiicx</code>. Run with <code>mpirun</code>. When the macro is
+<p><strong>Gate and enable.</strong> Build with <code>MPI=1 make</code> (or uncomment <code>WITH_MPI</code>).
+<code>Tools/build/build.sh</code> then adds <code>-DWITH_MPI</code> and compiles with the MPI
+compiler wrappers (<code>MPICXX</code>/<code>MPICC</code> if set, else the first found of
+<code>mpiicpx</code>/<code>mpicxx</code> and <code>mpiicx</code>/<code>mpicc</code>) into <code>minic_dev_linux_x64_mpi</code>. Run
+with <code>mpirun</code>. When the macro is
 off, every <code>Distributed::</code> function is a stub, so the rest of the code needs no
 <code>#ifdef</code>.</p>
 <p><strong>Caveats</strong> (<a href="https://github.com/tryingsomestuff/Minic/blob/master/Source/distributed.cpp">distributed.cpp</a>):
-- Only entries with depth <code>&gt; _ttMinDepth</code> (3) are shared.
-- They go through a double buffer of <code>distributedTTBufSize</code> (16) entries.
-- If the previous <code>MPI_Iallgather</code> has not completed, the buffer is reused and
-  entries are lost (counted as overruns).
-- Received entries always replace local ones.
+- Only entries deeper than <code>distributedTTMinDepth</code> (0) are shared, from the
+  main worker of each process; a partial buffer is also sent every
+  <code>distributedTTFlushMs</code> (5 ms), and received entries are stored as soon as an
+  exchange completes.
+- They go through a double buffer of <code>distributedTTBufSize</code> (256) entries.
+- If the previous <code>MPI_Iallgather</code> has not completed, a full buffer keeps the
+  deeper of each new entry and the entry at a rotating cursor; the other is lost
+  (counted, logged per search by <code>syncTT()</code>).
+- Received entries replace local ones, except a deeper local entry of the same
+  position (<code>TT::setSharedEntry()</code>).
 - <code>//#define DEBUG_DISTRIBUTED</code> in <code>distributed.h</code> enables per-rank traces.
 - Energy reporting (<code>energyMonitor.cpp</code>) also reduces power figures across ranks.
+- Tested with OpenMPI 5 on one machine (2 to 4 processes) by
+  <a href="https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py">Tools/mpi/mpitest.py</a>
+  and the <code>mpi</code> CI job; not on several machines.
+- The TT exchange is an all-gather: each machine receives about (N - 1) x 4 MB/s
+  with the default settings (measured 8.3 MB/s in total with 2 processes and
+  43 MB/s with 4 on one machine); see
+  <a href="#chapter-time-and-parallelism-optional-distributed-search">optional distributed search</a>.
+- Measured on one machine (10+0.1 s, 1 thread per process): 2 processes beat 1
+  by about 26 Elo (+/- 25, 200 games), but one process with <code>Threads = 2</code> beats
+  2 processes by about 110 Elo (+/- 49, 65 games). On a single machine, use
+  threads; the distributed search only makes sense across machines, where it
+  has not been measured.
 - See <a href="#chapter-time-and-parallelism-optional-distributed-search">optional distributed search</a>.</p>
 <h2 id="chapter-disabled-features-play-style-and-variant-runtime-options">Play style and variant runtime options</h2>
 <p>These are compiled in and only need a runtime setting. Disabled by default
@@ -8061,7 +8133,11 @@ read these environment variables:</p>
 </tr>
 <tr>
 <td><code>CXX</code>, <code>CC</code></td>
-<td>Compilers; default <code>g++</code>/<code>gcc</code>. The build switches to Intel MPI compilers by itself when <code>WITH_MPI</code> is uncommented.</td>
+<td>Compilers; default <code>g++</code>/<code>gcc</code>. Ignored by an MPI build.</td>
+</tr>
+<tr>
+<td><code>MPI=1</code></td>
+<td>Distributed build: adds <code>-DWITH_MPI</code> (also enabled by uncommenting <code>WITH_MPI</code> in <code>config.hpp</code>), compiles with the MPI wrappers (<code>MPICXX</code>/<code>MPICC</code> if set, else the first found of <code>mpiicpx</code>/<code>mpicxx</code> and <code>mpiicx</code>/<code>mpicc</code>) and names the output <code>minic_dev_linux_x64_mpi</code>. The PGO training run goes through <code>mpirun -np 1</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -8103,7 +8179,8 @@ pytest -q -s Test/test.py -k pawnhistory_test
 <code>see_cli_test</code> and <code>kpk_test</code>, plus the time-management safety cases
 <code>time_sudden_inc_test</code>, <code>time_sudden_noinc_test</code>, <code>time_burst_test</code>,
 <code>time_xboard_burst_test</code>, <code>time_movestogo_vary_test</code>, <code>time_fixed_test</code>,
-<code>time_ponder_test</code> and <code>time_lag_test</code> (select them with <code>-k time_</code>).
+<code>time_ponder_test</code> and <code>time_lag_test</code> (select them with <code>-k time_</code>), and the
+optional <code>test_mpi</code> (skipped without an MPI build).
 Each case starts a separate engine process and asserts its exit code. The
 <a href="https://github.com/tryingsomestuff/Minic/blob/master/Test/README.md">test README</a> describes every case. The developer
 commands behind the two most specific ones are:</p>
@@ -8461,6 +8538,94 @@ never waits for a running search.</p>
 <p>There is no separate repository lint command. Format changed C++ with the
 repository's clang-format configuration (Google-based, 3-space indentation,
 150 columns) and preserve surrounding style.</p>
+<h2 id="chapter-development-testing-and-debugging-the-mpi-build">Testing and debugging the MPI build</h2>
+<p>The pytest suite only covers <code>WITH_MPI</code> through the optional <code>test_mpi</code> case
+(a game and a <code>quit</code> with 2 processes, skipped without an MPI build). Build
+with <code>MPI=1 NOPROFILE=1 make</code>, then run
+<a href="https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpitest.py">Tools/mpi/mpitest.py</a>,
+which starts <code>mpirun -np N</code> and talks to rank 0 like a GUI:</p>
+<pre><code class="language-sh">Tools/mpi/mpitest.py --np 2                    # every scenario once
+Tools/mpi/mpitest.py --np 3 --runs 10 game quit
+Tools/mpi/mpitest.py --np 2 --log --engine-args &quot;-minOutputLevel 0&quot; stop
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>depth</code></td>
+<td><code>go depth 10</code> answers.</td>
+</tr>
+<tr>
+<td><code>stop</code></td>
+<td><code>go infinite</code> then <code>stop</code> after a random delay answers, five times.</td>
+</tr>
+<tr>
+<td><code>game</code></td>
+<td>A timed game (<code>go wtime/btime</code>), waiting for each <code>bestmove</code>.</td>
+</tr>
+<tr>
+<td><code>quit</code></td>
+<td><code>quit</code> during <code>go infinite</code> ends every process.</td>
+</tr>
+<tr>
+<td><code>threads</code></td>
+<td>Timed games across <code>setoption name Threads</code> changes.</td>
+</tr>
+<tr>
+<td><code>xboard</code></td>
+<td>XBoard: the engine plays both sides (<code>go</code> each move), then <code>?</code> during a search.</td>
+</tr>
+</tbody>
+</table>
+<p>A scenario fails when an answer does not come within <code>--timeout</code> seconds
+(<code>--startup-timeout</code> for the first one, as starting MPI can take seconds), when
+the engine refuses a command ("already in progress"), or when the processes
+do not exit after <code>quit</code>. <code>--log</code> prints the end of the output and error
+streams of a failed run (<code>--log-lines</code>). With OpenMPI it adds <code>--oversubscribe</code>, so more
+processes than cores can run on one machine. Some MPI distributions (OpenMPI 5
+here) cannot start a process without <code>mpirun</code>: always go through <code>mpirun</code>, even
+for one process.</p>
+<p><a href="https://github.com/tryingsomestuff/Minic/blob/master/Tools/mpi/mpibench.py">Tools/mpi/mpibench.py</a>
+measures what processes and threads gain: for each configuration <code>PxT</code> (P
+processes of T threads), it searches the <code>benchBig</code> positions to a fixed depth
+(after <code>ucinewgame</code>) and reports the time to depth, the nodes and the speed
+against the first configuration. Time to depth is the figure that matters;
+speed alone also counts redundant work. SMP and MPI are not deterministic, so
+use <code>--runs</code> and an otherwise idle machine:</p>
+<pre><code class="language-sh">Tools/mpi/mpibench.py --depth 16 --runs 2 1x1 1x2 2x1 1x4 4x1
+</code></pre>
+<p>On one machine MPI goes through shared memory, much faster than a network:
+anything that sends more or more often looks cheaper than across machines.
+<code>--tcp</code> (both scripts, OpenMPI) forces TCP on the loopback interface
+(<code>--mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo</code>), closer to
+several machines; check MPI changes with and without it.</p>
+<p>Strength needs matched games: <code>Tools/test/run_tournament_mpi PxT PxT ...</code>
+(for example <code>1x1 1x2 2x1 4x1</code>) plays them with <code>cutechess-cli</code>, each
+configuration started through <code>mpirun</code> with the same MPI build. <code>TC</code>, <code>ROUNDS</code>,
+<code>CONCURRENCY</code> (keep it times the largest <code>P x T</code> within the core count), <code>SEEDS</code>
+(gauntlet), <code>TCP=1</code> and <code>OPENINGS</code> change the defaults; the log goes to
+<code>tournament_mpi.log</code> in the current directory.</p>
+<p>To see where a hung rank is blocked, build with <code>DEBUGMINIC=1 MPI=1
+NOPROFILE=1 make</code> (symbols, no stripping) and run every rank under <code>gdb</code>
+through a wrapper given to <code>mpirun</code> instead of the executable:</p>
+<pre><code class="language-sh">#!/bin/bash
+# gdbrank.sh: one gdb per rank, backtraces in /tmp/gdb_bt_&lt;rank&gt;.txt
+exec gdb -q -batch -ex &quot;set pagination off&quot; -ex run \
+   -ex &quot;set logging file /tmp/gdb_bt_${OMPI_COMM_WORLD_RANK}.txt&quot; -ex &quot;set logging redirect on&quot; \
+   -ex &quot;set logging enabled on&quot; -ex &quot;thread apply all bt 20&quot; \
+   --args /path/to/minic_dev_linux_x64_mpi -uci
+</code></pre>
+<p>When the engine hangs, <code>kill -INT</code> every <code>minic_dev_linux_x64_mpi</code> process
+(the children of the <code>gdb</code> processes); each <code>gdb</code> then writes the backtraces of
+all threads. Attaching with <code>gdb -p</code> instead needs <code>ptrace_scope = 0</code> or root.
+Per-rank engine logs: add <code>-minOutputLevel 0</code> (ranks other than 0 are silent
+otherwise), or uncomment <code>DEBUG_DISTRIBUTED</code> in <code>distributed.h</code> for traces of
+the TT exchanges.</p>
 <h2 id="chapter-development-continuous-integration-and-coverage">Continuous integration and coverage</h2>
 <p>The GitHub Actions workflow runs on pushes and pull requests to <code>master</code>. It
 builds the engine with <code>make</code>, then runs
@@ -8494,6 +8659,10 @@ pytest tournament copy. Useful variables:</p>
 </tbody>
 </table>
 <p>On <code>master</code>, the report is published on the project's GitHub Pages site.</p>
+<p>A second job, <code>mpi</code>, installs OpenMPI, builds the distributed engine with
+<code>MPI=1 NOPROFILE=1 make</code> and runs every scenario of <code>Tools/mpi/mpitest.py</code>
+with 2 processes (see
+<a href="#chapter-development-testing-and-debugging-the-mpi-build">Testing and debugging the MPI build</a>).</p>
 <p>Coverage checks that a path was exercised, not that its heuristic is beneficial.
 For invariants, also use the corresponding debug checks with assertions enabled
 and focused special-move/stack tests.</p>
