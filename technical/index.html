@@ -6583,7 +6583,8 @@ stops with a fatal error.</p>
   <code>isMainThread()</code> as its <code>distribute</code> argument) deeper than
   <code>distributedTTMinDepth</code> (default 0: every main search entry, no qsearch or
   eval-only entry) are copied (if a <code>try_lock</code> succeeds) into a send buffer of
-  <code>distributedTTBufSize</code> entries (default 256). These and
+  <code>distributedTTBufSize</code> entries (default 256, the starting size, adapted between
+  searches, see below). These and
   <code>distributedTTFlushMs</code> are exposed as options only in <code>WITH_SEARCH_TUNING</code>
   builds. <code>Distributed::progressTT()</code>, called when the buffer is full and from
   <code>timeCheck()</code> (<code>pollTT()</code>), completes the all-gather in flight, stores the
@@ -6595,6 +6596,17 @@ stops with a fatal error.</p>
   a rotating cursor; the other one is lost. <code>syncTT()</code> completes outstanding
   exchanges at the end of each search and logs per rank the entries offered,
   sent, dropped, received and stored (with <code>-minOutputLevel 0</code>).</li>
+<li>The buffer size is the same on every rank (each exchange is an all-gather)
+  and adapts between searches (<code>adaptTTBufSize()</code> at the end of <code>syncTT()</code>):
+  the ranks reduce the worst drop rate; above 5 % of the offered entries the
+  size doubles at once (up to 4096), and after 8 searches in a row below 0.5 %
+  (each long enough to fill 8 buffers) it halves (down to 32). Drops mean the
+  exchanges take longer than filling the buffer, which grows with the number
+  of processes and the network latency. On one machine it settles around 512
+  to 1024 entries with 2 processes, 1024 to 2048 with 4 and 2048 to 4096 with 8
+  (shared memory and TCP alike); with a fixed 256 the first searches of an
+  8-process game dropped up to 60 % of the entries. Its effect on the time to
+  depth was not measured on an idle machine.</li>
 <li>Node counters are summed with nonblocking all-reductions polled from
   <code>timeCheck()</code>.</li>
 <li>Dedicated communicators separate input, TT, statistics, moves and stopping.
@@ -7677,7 +7689,9 @@ off, every <code>Distributed::</code> function is a stub, so the rest of the cod
   main worker of each process; a partial buffer is also sent every
   <code>distributedTTFlushMs</code> (5 ms), and received entries are stored as soon as an
   exchange completes.
-- They go through a double buffer of <code>distributedTTBufSize</code> (256) entries.
+- They go through a double buffer of <code>distributedTTBufSize</code> (256) entries at
+  first; all ranks then adapt the size between searches from the worst drop
+  rate (doubled above 5 %, halved after 8 searches below 0.5 %, 32 to 4096).
 - If the previous <code>MPI_Iallgather</code> has not completed, a full buffer keeps the
   deeper of each new entry and the entry at a rotating cursor; the other is lost
   (counted, logged per search by <code>syncTT()</code>).
@@ -8168,7 +8182,8 @@ default <code>~/emsdk</code>) are listed in
 <pre><code class="language-sh">NOPROFILE=1 make dist
 pytest -q -s Test/test.py
 </code></pre>
-<p><code>make dist</code> itself depends on the build and copies the default-named executable.
+<p><code>make dist</code> itself depends on the build and copies the default-named executable
+(<code>minic_dev_linux_x64_mpi</code> with <code>MPI=1</code>).
 Without <code>NOPROFILE=1</code> it is a PGO build, so <code>NOPROFILE=1 make</code> followed by
 <code>make dist</code> builds twice; use <code>NOPROFILE=1 make dist</code> directly.
 Do not assume it installs an <code>EXE</code> experiment under the pytest name.</p>
