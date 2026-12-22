@@ -689,7 +689,9 @@ uses the atomic start lock. GUI command operations use COM mutexes. Each
 worker owns a `_mutexPV` that it takes while publishing its best line; the
 vote takes the `_mutexPV` of each worker it reads (both loops and the final
 copy of the chosen worker's data), so it never reads a line being published.
-The `stopFlag` members are ordinary booleans, and the TT is shared
+The `stopFlag` members are `std::atomic<bool>` (raised by the protocol thread,
+the main worker or MPI, read in the search; same nodes and speed on `bench` as
+the former plain `bool`), and the TT is shared
 without locks or atomic entry storage; its XOR validation rejects torn entries
 but is not formal synchronization. The game-history mutex protects modifying
 methods and the score getter/setter, not all readers. These facts do not

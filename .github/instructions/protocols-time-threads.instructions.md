@@ -34,6 +34,6 @@ References: [architecture.md](../../Doc/technical/architecture.md), [time-and-pa
 ## Threads (Lazy SMP)
 
 - Workers search independently and share only the lock-free TT. Helpers are released through an atomic start lock and stop when `ThreadPool::stop()` sets their flags.
-- `stopFlag` is a plain `bool`. Result voting takes the `_mutexPV` of each worker it reads. The `GameInfo` mutex protects the mutators and score get/set, not every reader.
+- `stopFlag` is a `std::atomic<bool>`. Result voting takes the `_mutexPV` of each worker it reads. The `GameInfo` mutex protects the mutators and score get/set, not every reader.
 - Review the synchronization explicitly when adding shared state, because none of this amounts to proven race freedom.
 - `WITH_MPI` (off by default) is separate from local SMP.

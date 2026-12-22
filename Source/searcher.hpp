@@ -17,7 +17,7 @@
  * Many things are templates here, so other hpp file are included at the bottom of this one.
  */
 struct Searcher {
-   bool stopFlag = true;
+   std::atomic<bool> stopFlag {true}; // written by other threads (stop, time, MPI), read in the search
 
    struct StackData {
       Position  p;
