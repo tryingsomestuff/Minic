@@ -79,6 +79,8 @@ CONST_SEARCH_TUNING ScoreType lazySortThreshold     = -491;
 CONST_SEARCH_TUNING ScoreType lazySortThresholdQS   = -512;
 
 CONST_SEARCH_TUNING int       distributedTTBufSize  = 256;
+CONST_SEARCH_TUNING int       distributedTTMinDepth = 0; // only deeper entries are sent to the other MPI processes
+CONST_SEARCH_TUNING int       distributedTTFlushMs  = 5; // also send a partial buffer this often (0: only full buffers)
 
 CONST_SEARCH_TUNING ScoreType rootBestMoveBonus     = 15000;
 CONST_SEARCH_TUNING ScoreType ttMoveBonus           = 14000;

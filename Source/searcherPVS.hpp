@@ -421,6 +421,7 @@ FORCE_FINLINE void Searcher::timeCheck(){
          Logging::LogIt(Logging::logInfo) << "stopFlag triggered in thread " << id();
       }
       Distributed::pollStat();
+      Distributed::pollTT();
 
       if (!Distributed::isMainProcess()) {
          ThreadPool::instance().main().stopFlag = Distributed::stopFromR0();

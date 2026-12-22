@@ -707,7 +707,10 @@ off, every `Distributed::` function is a stub, so the rest of the code needs no
 `#ifdef`.
 
 **Caveats** ([distributed.cpp](https://github.com/tryingsomestuff/Minic/blob/master/Source/distributed.cpp)):
-- Only entries with depth `> _ttMinDepth` (3) are shared.
+- Only entries deeper than `distributedTTMinDepth` (0) are shared, from the
+  main worker of each process; a partial buffer is also sent every
+  `distributedTTFlushMs` (5 ms), and received entries are stored as soon as an
+  exchange completes.
 - They go through a double buffer of `distributedTTBufSize` (256) entries.
 - If the previous `MPI_Iallgather` has not completed, a full buffer keeps the
   deeper of each new entry and the entry at a rotating cursor; the other is lost

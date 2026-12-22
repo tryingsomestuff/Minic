@@ -120,6 +120,7 @@ void    showStat();
 Counter counter(Stats::StatId id);
 
 void setEntry(const Hash h, const TT::Entry& e);
+void pollTT(); // main thread, from timeCheck: completes and sends TT exchanges (see SearchConfig::distributedTTFlushMs)
 void syncTT();
 
 } // namespace Distributed
@@ -173,6 +174,7 @@ FORCE_FINLINE void showStat() {}
 [[nodiscard]] Counter counter(Stats::StatId id);
 
 FORCE_FINLINE void setEntry(const Hash, const TT::Entry &) {}
+FORCE_FINLINE void pollTT() {}
 FORCE_FINLINE void syncTT() {}
 
 } // namespace Distributed

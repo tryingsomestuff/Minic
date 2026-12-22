@@ -138,6 +138,8 @@ extern CONST_SEARCH_TUNING ScoreType lazySortThreshold;
 extern CONST_SEARCH_TUNING ScoreType lazySortThresholdQS;
 
 extern CONST_SEARCH_TUNING int       distributedTTBufSize;
+extern CONST_SEARCH_TUNING int       distributedTTMinDepth;
+extern CONST_SEARCH_TUNING int       distributedTTFlushMs;
 
 extern CONST_SEARCH_TUNING ScoreType rootBestMoveBonus;
 extern CONST_SEARCH_TUNING ScoreType ttMoveBonus;

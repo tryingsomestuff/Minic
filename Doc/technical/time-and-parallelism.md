@@ -753,19 +753,21 @@ The design extends Lazy SMP across processes:
   instead cost about 20 % of speed with 4 processes on one machine
   (`Tools/mpi/mpibench.py`, depth 16: 2.9 to 3.6 times one process).
 - TT entries written by a main worker (`TT::setEntry()` passes
-  `isMainThread()` as its `distribute` argument) with depth greater than 3
-  are copied (if a `try_lock` succeeds)
-  into a send buffer of `distributedTTBufSize` entries (default 256; exposed
-  as an option, range 4 to 8192, only in `WITH_SEARCH_TUNING` builds). When the buffer is full and the previous nonblocking
-  all-gather has completed, the entries received from the other ranks are
-  stored (`TT::setSharedEntry()`: like a local store, except that a deeper
-  local entry of the same position is kept) and the buffer is sent. While the
-  previous all-gather is still in flight, a full buffer keeps the deeper of
-  each new entry and the entry at a rotating cursor; the other one is lost.
-  `syncTT()` completes outstanding exchanges at the end of each search and
-  logs per rank the entries offered, sent, dropped, received and stored (with
-  `-minOutputLevel 0`; about 12 to 18 % are dropped with 2 to 4 processes on
-  one machine).
+  `isMainThread()` as its `distribute` argument) deeper than
+  `distributedTTMinDepth` (default 0: every main search entry, no qsearch or
+  eval-only entry) are copied (if a `try_lock` succeeds) into a send buffer of
+  `distributedTTBufSize` entries (default 256). These and
+  `distributedTTFlushMs` are exposed as options only in `WITH_SEARCH_TUNING`
+  builds. `Distributed::progressTT()`, called when the buffer is full and from
+  `timeCheck()` (`pollTT()`), completes the all-gather in flight, stores the
+  received entries at once (`TT::setSharedEntry()`: like a local store, except
+  that a deeper local entry of the same position is kept), and sends the
+  buffer when it is full, or not empty and `distributedTTFlushMs` (default 5)
+  elapsed; unused slots are sent empty. While the previous all-gather is still
+  in flight, a full buffer keeps the deeper of each new entry and the entry at
+  a rotating cursor; the other one is lost. `syncTT()` completes outstanding
+  exchanges at the end of each search and logs per rank the entries offered,
+  sent, dropped, received and stored (with `-minOutputLevel 0`).
 - Node counters are summed with nonblocking all-reductions polled from
   `timeCheck()`.
 - Dedicated communicators separate input, TT, statistics, moves and stopping.

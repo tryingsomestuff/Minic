@@ -56,7 +56,8 @@ uint64_t _nbStatPoll;
 
 const uint64_t & _ttBufSize = SearchConfig::distributedTTBufSize;
 uint64_t         _ttCurPos;
-const DepthType  _ttMinDepth = 3;
+bool             _ttReceived;  // the entries of the last exchange were stored
+Clock::time_point _ttLastSend;
 std::vector<EntryHash> _ttBufSend[2];
 std::vector<EntryHash> _ttBufRecv;
 uint8_t     _doubleBufferTTParity;
@@ -121,6 +122,8 @@ void init() {
    _ttBufSend[1].resize(_ttBufSize);
    _ttBufRecv.resize(worldSize * _ttBufSize);
    _ttCurPos      = 0ull;
+   _ttReceived    = true;
+   _ttLastSend    = Clock::now();
    _nbTTTransfert = 0ull;
    _ttReplaceCursor = 0ull;
    _doubleBufferTTParity = 0;
@@ -287,14 +290,38 @@ void receiveTT() {
    }
 }
 
+// under _ttMutex, main thread: completes the exchange in flight (its entries are stored at once) and sends the buffer
+// when it is full, or not empty and distributedTTFlushMs elapsed. Every rank posts its exchanges in the same order
+// (one at a time), whatever triggers them.
+void progressTT() {
+   int flag;
+   checkError(MPI_Test(&_requestTT, &flag, MPI_STATUS_IGNORE), "MPI_Test in progressTT");
+   if (!flag) return;
+   if (!_ttReceived) {
+      receiveTT();
+      _ttReceived = true;
+   }
+   const bool due = _ttCurPos == _ttBufSize ||
+                    (_ttCurPos > 0 && SearchConfig::distributedTTFlushMs > 0 && getTimeDiff(_ttLastSend) >= SearchConfig::distributedTTFlushMs);
+   if (!due) return;
+   auto& sendBuffer = _ttBufSend[_doubleBufferTTParity % 2];
+   std::fill(sendBuffer.begin() + static_cast<std::ptrdiff_t>(_ttCurPos), sendBuffer.end(), EntryHash{});
+   DEBUGCOUT("sending data " + std::to_string(_nbTTTransfert))
+   asyncAllGather(sendBuffer.data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
+   ++_nbTTTransfert;
+   _ttStats.sent += _ttCurPos;
+   // switch to other buffer and reset position
+   ++_doubleBufferTTParity;
+   _ttCurPos   = 0ull;
+   _ttReceived = false;
+   _ttLastSend = Clock::now();
+}
+
 void setEntry(const Hash h, const TT::Entry& e) {
    if (!moreThanOneProcess()) return;
-   DEBUGCOUT("set entry")
    // do not share entry near leaf, their are changing to quickly
-   if (e.d > _ttMinDepth) {
-      DEBUGCOUT("depth ok")
+   if (e.d > SearchConfig::distributedTTMinDepth) {
       if (_ttMutex.try_lock()) { // this can be called from multiple threads of this process !
-         DEBUGCOUT("lock ok")
          ++_ttStats.offered;
          auto& writeBuffer = _ttBufSend[_doubleBufferTTParity % 2];
          if (_ttCurPos < _ttBufSize) writeBuffer[_ttCurPos++] = {h, e};
@@ -306,26 +333,18 @@ void setEntry(const Hash h, const TT::Entry& e) {
             if (e.d >= slot.e.d) slot = {h, e};
             ++_ttStats.dropped;
          }
-         if (_ttCurPos == _ttBufSize) { // buffer is full
-            DEBUGCOUT("buffer full")
-            // if previous comm is done then use data and launch another one
-            int flag;
-            checkError(MPI_Test(&_requestTT, &flag, MPI_STATUS_IGNORE), "MPI_Test in setEntry");
-            if (flag) {
-               // receive previous data (if this is not the first send)
-               if (_nbTTTransfert > 0) receiveTT();
-               DEBUGCOUT("sending data " + std::to_string(_nbTTTransfert))
-               asyncAllGather(writeBuffer.data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
-               ++_nbTTTransfert;
-               _ttStats.sent += _ttBufSize;
-               // switch to other buffer and reset position
-               ++_doubleBufferTTParity;
-               _ttCurPos = 0ull;
-            }
-         }
+         if (_ttCurPos == _ttBufSize) progressTT();
          _ttMutex.unlock();
-      } // end of lock
-   }    // depth ok
+      }
+   }
+}
+
+void pollTT() {
+   if (!moreThanOneProcess()) return;
+   if (_ttMutex.try_lock()) {
+      progressTT();
+      _ttMutex.unlock();
+   }
 }
 
 // get all rank to a common synchronous state at the end of search
@@ -340,9 +359,9 @@ void syncTT() { // only called from main thread
    allReduceMax(&_nbTTTransfert, &globalNbTransfert, 1, _commTT2);
    DEBUGCOUT("sync TT " + std::to_string(_nbTTTransfert) + " " + std::to_string(globalNbTransfert))
    const auto waitAndReceive = [] {
-      if (_requestTT == MPI_REQUEST_NULL) return;
       checkError(MPI_Wait(&_requestTT, MPI_STATUS_IGNORE), "MPI_Wait in syncTT");
-      receiveTT();
+      if (!_ttReceived) receiveTT();
+      _ttReceived = true;
    };
    waitAndReceive();
    // catch up with the ranks that sent more: the entries not sent yet, then empty buffers
@@ -354,6 +373,7 @@ void syncTT() { // only called from main thread
       _ttCurPos = 0ull;
       asyncAllGather(sendBuffer.data(), _ttBufRecv.data(), _ttBufSize * sizeof(EntryHash), _requestTT, _commTT);
       ++_nbTTTransfert;
+      _ttReceived = false;
       waitAndReceive();
    }
 
@@ -370,6 +390,8 @@ void syncTT() { // only called from main thread
    _nbTTTransfert = 0;
    _ttCurPos = 0;
    _requestTT = MPI_REQUEST_NULL;
+   _ttReceived = true;
+   _ttLastSend = Clock::now();
 }
 } // namespace Distributed
 

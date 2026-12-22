@@ -466,6 +466,8 @@ void registerCOMOptions() { // options exposed to GUI
    _keys.emplace_back(k_score, w_spin, "lazySortThresholdQS"               , &SearchConfig::lazySortThresholdQS                 , ScoreType(-2048), ScoreType(2048)    );
 
    _keys.emplace_back(k_int  , w_spin, "distributedTTBufSize"              , &SearchConfig::distributedTTBufSize                , 4               , 8192               );
+   _keys.emplace_back(k_int  , w_spin, "distributedTTMinDepth"             , &SearchConfig::distributedTTMinDepth               , -2              , 20                 );
+   _keys.emplace_back(k_int  , w_spin, "distributedTTFlushMs"              , &SearchConfig::distributedTTFlushMs                , 0               , 1000               );
 
    _keys.emplace_back(k_score, w_spin, "rootBestMoveBonus"                 , &SearchConfig::rootBestMoveBonus                   , ScoreType(0)    , ScoreType(20000)   );
    _keys.emplace_back(k_score, w_spin, "ttMoveBonus"                       , &SearchConfig::ttMoveBonus                         , ScoreType(0)    , ScoreType(20000)   );
