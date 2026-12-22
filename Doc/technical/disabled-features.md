@@ -711,7 +711,9 @@ off, every `Distributed::` function is a stub, so the rest of the code needs no
   main worker of each process; a partial buffer is also sent every
   `distributedTTFlushMs` (5 ms), and received entries are stored as soon as an
   exchange completes.
-- They go through a double buffer of `distributedTTBufSize` (256) entries.
+- They go through a double buffer of `distributedTTBufSize` (256) entries at
+  first; all ranks then adapt the size between searches from the worst drop
+  rate (doubled above 5 %, halved after 8 searches below 0.5 %, 32 to 4096).
 - If the previous `MPI_Iallgather` has not completed, a full buffer keeps the
   deeper of each new entry and the entry at a rotating cursor; the other is lost
   (counted, logged per search by `syncTT()`).

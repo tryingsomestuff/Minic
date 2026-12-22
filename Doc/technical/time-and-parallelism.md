@@ -759,7 +759,8 @@ The design extends Lazy SMP across processes:
   `isMainThread()` as its `distribute` argument) deeper than
   `distributedTTMinDepth` (default 0: every main search entry, no qsearch or
   eval-only entry) are copied (if a `try_lock` succeeds) into a send buffer of
-  `distributedTTBufSize` entries (default 256). These and
+  `distributedTTBufSize` entries (default 256, the starting size, adapted between
+  searches, see below). These and
   `distributedTTFlushMs` are exposed as options only in `WITH_SEARCH_TUNING`
   builds. `Distributed::progressTT()`, called when the buffer is full and from
   `timeCheck()` (`pollTT()`), completes the all-gather in flight, stores the
@@ -771,6 +772,17 @@ The design extends Lazy SMP across processes:
   a rotating cursor; the other one is lost. `syncTT()` completes outstanding
   exchanges at the end of each search and logs per rank the entries offered,
   sent, dropped, received and stored (with `-minOutputLevel 0`).
+- The buffer size is the same on every rank (each exchange is an all-gather)
+  and adapts between searches (`adaptTTBufSize()` at the end of `syncTT()`):
+  the ranks reduce the worst drop rate; above 5 % of the offered entries the
+  size doubles at once (up to 4096), and after 8 searches in a row below 0.5 %
+  (each long enough to fill 8 buffers) it halves (down to 32). Drops mean the
+  exchanges take longer than filling the buffer, which grows with the number
+  of processes and the network latency. On one machine it settles around 512
+  to 1024 entries with 2 processes, 1024 to 2048 with 4 and 2048 to 4096 with 8
+  (shared memory and TCP alike); with a fixed 256 the first searches of an
+  8-process game dropped up to 60 % of the entries. Its effect on the time to
+  depth was not measured on an idle machine.
 - Node counters are summed with nonblocking all-reductions polled from
   `timeCheck()`.
 - Dedicated communicators separate input, TT, statistics, moves and stopping.

@@ -54,7 +54,14 @@ array1d<Counter, Stats::sid_maxid> _countersBufRecv[2];
 uint8_t _doubleBufferStatParity;
 uint64_t _nbStatPoll;
 
-const uint64_t & _ttBufSize = SearchConfig::distributedTTBufSize;
+uint64_t         _ttBufSize; // entries per exchange, the same on every rank, adapted between searches (adaptTTBufSize)
+// adaptation bounds and thresholds (dropped entries per mille of the offered ones, worst rank)
+constexpr uint64_t _ttBufSizeMin       = 32;
+constexpr uint64_t _ttBufSizeMax       = 4096;
+constexpr Counter  _ttDropGrowPermille = 50;
+constexpr Counter  _ttDropShrinkPermille = 5;
+constexpr int      _ttCleanSearchesToShrink = 8; // the drop rate jumps when the buffer gets too small: shrink slowly
+int                _ttCleanSearches = 0;
 uint64_t         _ttCurPos;
 bool             _ttReceived;  // the entries of the last exchange were stored
 Clock::time_point _ttLastSend;
@@ -117,7 +124,7 @@ void init() {
    _nbStatPoll             = 0ull;
    _doubleBufferStatParity = 0;
 
-   // buffer size depends on worldsize
+   _ttBufSize = static_cast<uint64_t>(SearchConfig::distributedTTBufSize);
    _ttBufSend[0].resize(_ttBufSize);
    _ttBufSend[1].resize(_ttBufSize);
    _ttBufRecv.resize(worldSize * _ttBufSize);
@@ -347,6 +354,35 @@ void pollTT() {
    }
 }
 
+// Collective, between searches (no exchange in flight, under _ttMutex): every rank agrees on the next buffer size from
+// the worst drop rate. Drops mean the exchanges take longer than filling the buffer (more processes, slower network):
+// larger and fewer exchanges, at once. Several clean searches in a row mean the exchanges keep up: smaller buffers,
+// entries reach the others sooner.
+void adaptTTBufSize() {
+   const Counter dropPermille = _ttStats.offered ? 1000 * _ttStats.dropped / _ttStats.offered : 0;
+   array1d<Counter, 2> local  = {dropPermille, _ttStats.offered};
+   array1d<Counter, 2> global = {0, 0};
+   allReduceMax(local.data(), global.data(), 2, _commTT2);
+   uint64_t size = _ttBufSize;
+   if (global[0] > _ttDropGrowPermille) {
+      size             = std::min(_ttBufSizeMax, 2 * _ttBufSize);
+      _ttCleanSearches = 0;
+   }
+   else if (global[0] >= _ttDropShrinkPermille) _ttCleanSearches = 0;
+   // a clean search must be long enough to have filled several buffers
+   else if (global[1] >= 8 * _ttBufSize && ++_ttCleanSearches >= _ttCleanSearchesToShrink) {
+      size             = std::max(_ttBufSizeMin, _ttBufSize / 2);
+      _ttCleanSearches = 0;
+   }
+   if (size == _ttBufSize) return;
+   Logging::LogIt(Logging::logInfo) << "TT exchange buffer " << _ttBufSize << " -> " << size << " entries (worst drop " << global[0] << " per mille)";
+   _ttBufSize = size;
+   _ttBufSend[0].assign(_ttBufSize, EntryHash{});
+   _ttBufSend[1].assign(_ttBufSize, EntryHash{});
+   _ttBufRecv.assign(worldSize * _ttBufSize, EntryHash{});
+   _ttReplaceCursor = 0;
+}
+
 // get all rank to a common synchronous state at the end of search
 void syncTT() { // only called from main thread
    if (!moreThanOneProcess()) return;
@@ -385,6 +421,7 @@ void syncTT() { // only called from main thread
    Logging::LogIt(Logging::logInfo) << "Rank " << rank << " TT exchange: offered " << _ttStats.offered << ", sent " << _ttStats.sent
                                     << ", dropped " << _ttStats.dropped << ", received "
                                     << _ttStats.received << ", applied " << _ttStats.applied;
+   adaptTTBufSize();
    _ttStats = {};
    
    _nbTTTransfert = 0;
